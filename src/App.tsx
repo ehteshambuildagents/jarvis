@@ -23,6 +23,7 @@ import {
   watchPanels,
   watchBlades,
   watchCapture,
+  watchConfirm,
   watchUi,
   watchConnection,
   connectedLabels,
@@ -30,6 +31,7 @@ import {
   type Msg,
 } from './lib/brain'
 import { startAnalyser, micLevel } from './lib/audio'
+import { parseAnswer } from './lib/confirm'
 import { probeCapabilities } from './lib/capabilities'
 import { env } from './config'
 
@@ -123,6 +125,9 @@ export default function App() {
   const history = useRef<Msg[]>([])
   const speaker = useRef<ReturnType<typeof createSpeaker> | null>(null)
   const voice = useRef<Voice | null>(null)
+  /** Set while the bridge waits for a spoken yes/no. The next utterance is the
+   *  answer; it must not become a new turn or interrupt the one in flight. */
+  const confirmWait = useRef<((r: { ok: boolean; always: boolean }) => void) | null>(null)
 
   /**
    * Monotonic turn counter. Every await in a turn checks it on the way out:
@@ -386,6 +391,13 @@ export default function App() {
     const phase = store.getState().phase
     if (phase === 'offline' || phase === 'boot' || phase === 'dormant') return
 
+    // Someone answering a confirmation is not interrupting the turn. Stop the
+    // question being read out, and leave the turn alone.
+    if (confirmWait.current) {
+      silence()
+      return
+    }
+
     const wasBusy =
       phase === 'thinking' || phase === 'tooling' || phase === 'speaking'
 
@@ -406,6 +418,16 @@ export default function App() {
   const onUtterance = (text: string) => {
     const phase = store.getState().phase
     if (phase === 'offline' || phase === 'boot' || phase === 'dormant') return
+
+    // A confirmation is pending: this utterance is the answer, nothing else.
+    // Unclear speech is a refusal, never a yes.
+    if (confirmWait.current) {
+      const answer = parseAnswer(text)
+      const settle = confirmWait.current
+      confirmWait.current = null
+      settle({ ok: answer.ok, always: answer.always })
+      return
+    }
 
     // Dismissed mid-conversation. Checked before the vocative strip, so
     // "Jarvis, logout" is read as an instruction to him rather than as a
@@ -495,6 +517,37 @@ export default function App() {
      * appears with no explanation is exactly the thing that makes people
      * distrust an assistant — so the interface says it before they have to ask.
      */
+    /**
+     * The bridge asking for a spoken yes before it runs a sensitive tool.
+     * The question is read out, the next utterance is parsed as the answer,
+     * and silence for 20 seconds is a refusal.
+     */
+    watchConfirm(
+      (req) =>
+        new Promise((resolve) => {
+          const done = (r: { ok: boolean; always: boolean }) => {
+            clearTimeout(timer)
+            confirmWait.current = null
+            // Back to the busy phase so the voice loop returns to guard mode.
+            store.getState().setPhase('tooling')
+            resolve(r)
+          }
+          const timer = setTimeout(() => done({ ok: false, always: false }), 20_000)
+          confirmWait.current = done
+
+          const question =
+            req.level === 'N3'
+              ? `Action critique : ${req.action}. Tu confirmes ?`
+              : `${req.action}. Je peux ? Dis oui, non, ou toujours.`
+          store.getState().setCaption(question)
+          const spk = speaker.current ?? createSpeaker()
+          speaker.current = spk
+          spk.say(question)
+          // Mic open for the answer, without cancelling the turn.
+          store.getState().setPhase('listening')
+        }),
+    )
+
     watchCapture(async (req) => {
       const note =
         req.mode === 'watch'

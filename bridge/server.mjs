@@ -27,6 +27,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve as resolvePath } from 'node:path'
 import { openRemote, proxyError, vetTarget, PROXY_UA } from './net.mjs'
 import { probeUrl, renderPage } from './page.mjs'
+import { levelOf, isRemembered, remember, verdict, describe } from './niveaux.mjs'
 
 const PORT = Number(process.env.JARVIS_BRIDGE_PORT ?? 8787)
 
@@ -1353,16 +1354,45 @@ wss.on('connection', (socket) => {
       canUseTool: async (toolName) => {
         const ok = decideTool(toolName)
         console.log(`[jarvis] tool ${toolName} -> ${ok ? 'allow' : 'deny'}`)
-        return ok
+        if (!ok) {
+          return {
+            behavior: 'deny',
+            // Every word of this can end up spoken, so it carries no command
+            // to read out — the persona is forbidden from saying one aloud.
+            message:
+              'Blocked: JARVIS is running in read-only mode and cannot take' +
+              ' actions that change anything. Tell the user this action is' +
+              ' unavailable until they enable write access on the machine.',
+          }
+        }
+
+        // Permission levels. decideTool says whether the tool may run at all;
+        // the level says whether a spoken yes is needed first. N1 runs, N2
+        // runs if remembered, N3 always asks — ALLOW_WRITES never skips it.
+        const level = levelOf(toolName)
+        if (level === 'N1' || (level === 'N2' && isRemembered(toolName))) {
+          return { behavior: 'allow' }
+        }
+        let reply = null
+        try {
+          reply = await ask(
+            'confirm',
+            { tool: toolName, level, action: describe(toolName) },
+            25_000,
+          )
+        } catch (err) {
+          console.log(`[jarvis] confirmation unavailable: ${err.message}`)
+        }
+        const v = verdict(level, reply)
+        if (v.allow && v.remember) remember(toolName)
+        console.log(`[jarvis] ${level} ${toolName} -> ${v.allow ? 'confirmed' : 'refused'}`)
+        return v.allow
           ? { behavior: 'allow' }
           : {
               behavior: 'deny',
-              // Every word of this can end up spoken, so it carries no command
-              // to read out — the persona is forbidden from saying one aloud.
               message:
-                'Blocked: JARVIS is running in read-only mode and cannot take' +
-                ' actions that change anything. Tell the user this action is' +
-                ' unavailable until they enable write access on the machine.',
+                'Blocked: the user did not confirm this action by voice. Do not' +
+                ' retry it. Say briefly that it was cancelled.',
             }
       },
     },
