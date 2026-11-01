@@ -21,7 +21,7 @@ import { join, dirname } from 'node:path'
 const N3_TOKENS = new Set([
   'send', 'call', 'outbound', 'pay', 'payment', 'charge', 'buy', 'purchase',
   'delete', 'remove', 'erase', 'wipe', 'publish', 'deploy', 'shutdown',
-  'reboot', 'poweroff',
+  'reboot', 'poweroff', 'trash', 'share', 'forward', 'reply', 'respond',
 ])
 
 /** Servers whose every tool is N3. Tools that need a hard gate live here. */

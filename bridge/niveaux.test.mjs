@@ -24,6 +24,11 @@ test('critical verbs are N3, matched as whole tokens', () => {
   assert.equal(levelOf('mcp__cal__delete_event', env), 'N3')
   assert.equal(levelOf('mcp__x__sendEmail', env), 'N3')
   assert.equal(levelOf('mcp__jarvis_n3__anything', env), 'N3')
+  assert.equal(levelOf('mcp__claude_ai_Google_Drive__trash_file', env), 'N3')
+  assert.equal(levelOf('mcp__claude_ai_Google_Drive__share_file', env), 'N3')
+  assert.equal(levelOf('mcp__claude_ai_Gmail__forward', env), 'N3')
+  assert.equal(levelOf('mcp__claude_ai_Google_Drive__search_files', env), 'N1')
+  assert.equal(levelOf('mcp__claude_ai_Google_Drive__read_file_content', env), 'N1')
 })
 
 test('asking a second model is exempt', () => {
