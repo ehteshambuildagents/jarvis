@@ -49,6 +49,20 @@ test('N2 servers and env patterns', () => {
   assert.equal(levelOf('mcp__a__b', { JARVIS_N3: 'mcp__a__*' }), 'N3')
 })
 
+test('JARVIS_N2_SERVERS asks before changes and never before reads', () => {
+  const e = { JARVIS_N2_SERVERS: 'shopify,notion,slack' }
+  assert.equal(levelOf('mcp__claude_ai_Shopify__update-product', e), 'N2')
+  assert.equal(levelOf('mcp__claude_ai_Shopify__graphql_mutation', e), 'N2')
+  assert.equal(levelOf('mcp__claude_ai_Shopify__get-order', e), 'N1')
+  assert.equal(levelOf('mcp__claude_ai_Shopify__graphql_query', e), 'N1')
+  assert.equal(levelOf('mcp__claude_ai_Notion__notion-create-pages', e), 'N2')
+  assert.equal(levelOf('mcp__claude_ai_Notion__notion-search', e), 'N1')
+  assert.equal(levelOf('mcp__claude_ai_Slack__slack_send_message', e), 'N3')
+  assert.equal(levelOf('mcp__claude_ai_Slack__slack_create_canvas', e), 'N2')
+  assert.equal(levelOf('mcp__claude_ai_Figma__get_design_context', e), 'N1')
+  assert.equal(levelOf('mcp__claude_ai_Figma__use_figma', e), 'N1')
+})
+
 test('N3 beats an N2 pattern', () => {
   assert.equal(levelOf('mcp__jarvis_home__delete_scene', env), 'N3')
 })

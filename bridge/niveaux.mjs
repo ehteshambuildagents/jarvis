@@ -30,7 +30,13 @@ const N3_SERVERS = new Set(['jarvis_n3'])
 /** Servers whose every effectful tool is N2 (home, OBS, calendar writes...). */
 const N2_SERVERS = new Set(['jarvis_home', 'jarvis_obs', 'jarvis_agenda', 'jarvis_mac'])
 
-const READ_TOKENS = new Set(['get', 'list', 'frontmost', 'status', 'read', 'search'])
+const READ_TOKENS = new Set([
+  'get', 'list', 'frontmost', 'status', 'read', 'search', 'fetch', 'query',
+  'find', 'describe', 'view', 'whoami',
+])
+
+/** "claude.ai Shopify", "claude_ai_Shopify" and "shopify" all compare equal. */
+const norm = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 /** Same exemptions as the verb veto in server.mjs: asking a second model a
  *  question sends text, not mail. Full `server__tool` keys. */
@@ -69,7 +75,8 @@ export function levelOf(name, env = process.env) {
     if (N3_SERVERS.has(server)) return 'N3'
     if (matches(patterns(env.JARVIS_N3), name)) return 'N3'
     if (tokens(tool).some((t) => N3_TOKENS.has(t))) return 'N3'
-    if (N2_SERVERS.has(server)) {
+    const n2Named = patterns(env.JARVIS_N2_SERVERS).map(norm)
+    if (N2_SERVERS.has(server) || n2Named.some((n) => norm(server).includes(n))) {
       // Reading never needs a spoken yes, even on a server that acts.
       return tokens(tool).some((t) => READ_TOKENS.has(t)) ? 'N1' : 'N2'
     }
