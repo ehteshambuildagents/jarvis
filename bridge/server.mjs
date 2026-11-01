@@ -1431,6 +1431,15 @@ wss.on('connection', (socket) => {
           }
 
           case 'assistant': {
+            if (process.env.JARVIS_DEBUG === '1') {
+              const blocks = msg.content ?? msg.message?.content ?? []
+              console.log(
+                '[assistant]',
+                JSON.stringify(
+                  blocks.map((b) => b.type + ':' + String(b.text ?? b.name ?? '').slice(0, 200)),
+                ),
+              )
+            }
             // Fallback for builds that emit whole assistant messages rather
             // than partial events. Deduped against the stream_event path.
             for (const block of msg.content ?? msg.message?.content ?? []) {
@@ -1456,12 +1465,27 @@ wss.on('connection', (socket) => {
           }
 
           case 'result':
+            if (process.env.JARVIS_DEBUG === '1') {
+              console.log(
+                '[result]', msg.subtype, 'is_error=' + msg.is_error,
+                JSON.stringify(String(msg.result ?? '').slice(0, 300)),
+              )
+            }
             // A result is not automatically a success. The error subtypes
             // carry no `result` field at all, so reporting them as 'done' with
             // empty text is indistinguishable from a turn that simply had
             // nothing to say — the HUD stops spinning and JARVIS stands there
             // silent. Say what happened instead.
-            if (msg.subtype === 'success') {
+            if (msg.subtype === 'success' && msg.is_error === true) {
+              // The CLI reports API failures (credit, auth, rate limit) as a
+              // "successful" turn whose text is the error. Surface it instead
+              // of letting JARVIS stand there silent.
+              console.error('[jarvis] turn failed:', String(msg.result ?? '').slice(0, 200))
+              sendTurn({
+                type: 'error',
+                message: `Claude a refusé la demande : ${String(msg.result ?? 'erreur inconnue').slice(0, 200)}`,
+              })
+            } else if (msg.subtype === 'success') {
               sendTurn({
                 type: 'done',
                 text: msg.result ?? '',
