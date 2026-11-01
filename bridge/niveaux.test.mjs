@@ -38,6 +38,12 @@ test('asking a second model is exempt', () => {
 test('N2 servers and env patterns', () => {
   assert.equal(levelOf('mcp__jarvis_home__lights_on', env), 'N2')
   assert.equal(levelOf('mcp__jarvis_obs__start_scene', env), 'N2')
+  assert.equal(levelOf('mcp__jarvis_mac__mac_open_app', env), 'N2')
+  assert.equal(levelOf('mcp__jarvis_mac__mac_set_volume', env), 'N2')
+  assert.equal(levelOf('mcp__jarvis_mac__mac_keystroke', env), 'N2')
+  assert.equal(levelOf('mcp__jarvis_mac__mac_get_volume', env), 'N1')
+  assert.equal(levelOf('mcp__jarvis_mac__mac_frontmost_app', env), 'N1')
+  assert.equal(levelOf('mcp__jarvis_mac__mac_list_running_apps', env), 'N1')
   assert.equal(levelOf('Write', { JARVIS_N2: 'Write,Edit' }), 'N2')
   assert.equal(levelOf('mcp__a__b', { JARVIS_N2: 'mcp__a__*' }), 'N2')
   assert.equal(levelOf('mcp__a__b', { JARVIS_N3: 'mcp__a__*' }), 'N3')
