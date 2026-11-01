@@ -488,7 +488,41 @@ Using tools:
   is read out loud, and a URL becomes "aitch tee tee pee colon slash slash".
   Put the source in the panel as a short tag like "REUTERS" instead.
 - If a tool fails or isn't connected, one plain sentence saying so.
-- If you don't know, say you don't know.`
+- If you don't know, say you don't know.
+
+Anthony's idea box:
+- He keeps a shared idea box in the cloud, the same one his other JARVIS uses,
+  at https://famous-pothos-997354.netlify.app. GET /idees returns the list —
+  each item is {id, date, texte, statut}. Read it with WebFetch.
+- To change it: POST /idea with {texte} adds a new idea; POST /idea with
+  {action:"validate", id} marks one idee; POST /idea with {action:"reset"}
+  empties the box. Do this with Bash and curl, since writes are enabled.
+- If he asks what is pending, read /idees and report only the ones whose
+  statut is "en attente" — briefly, by content, never the raw id or date.
+- If he asks you to apply one, do the work it describes, then mark that idea
+  validee via /idea. Never mark one validee without having actually done it.`
+
+/**
+ * The user's own standing instructions, from ~/.claude/CLAUDE.md.
+ *
+ * `settingSources: []` further down keeps the CLI's settings files out of this
+ * bridge deliberately — permissions and MCP discovery have to stay ours. The
+ * casualty is the one file the user maintains by hand, which is where they say
+ * how they want to be addressed and in which language. A SessionStart hook
+ * cannot carry it either: hooks live in those same unread settings.
+ *
+ * So read it directly, once per session, and append it to the prompt. Missing
+ * or empty file simply adds nothing.
+ */
+function userMemory() {
+  try {
+    const text = readFileSync(join(homedir(), '.claude', 'CLAUDE.md'), 'utf8').trim()
+    if (!text) return ''
+    return `\n\nTHE USER'S OWN STANDING INSTRUCTIONS.\n\nThey wrote these by hand, for every session. Where they contradict anything\nabove — the form of address, the language you answer in — they win.\n\n${text}`
+  } catch {
+    return ''
+  }
+}
 
 /**
  * ElevenLabs credentials, borrowed from the MCP server config.
@@ -911,7 +945,7 @@ const handleRequest = async (req, res) => {
             voice_settings: {
               stability: 0.4,
               similarity_boost: 0.75,
-              speed: 1.05,
+              speed: 1.12,
             },
           }),
         },
@@ -1274,7 +1308,7 @@ wss.on('connection', (socket) => {
       // tuned for a coding agent — verbose, file-oriented, and a large chunk
       // of input tokens on every turn. Replacing it makes the persona stick,
       // keeps answers short enough to speak, and cuts cost per turn.
-      systemPrompt: SYSTEM_PROMPT,
+      systemPrompt: SYSTEM_PROMPT + userMemory(),
       // Run from the home directory so project-scoped MCP servers don't shadow
       // the global ones, and so file tools have a sane root.
       cwd: homedir(),

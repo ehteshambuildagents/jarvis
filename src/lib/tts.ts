@@ -177,27 +177,25 @@ function score(v: SpeechSynthesisVoice): number {
   const n = v.name.toLowerCase()
   let s = 0
 
-  // The macOS British male, and the closest thing to the character available
-  // without leaving the machine.
-  if (n.startsWith('daniel')) s += 100
-  else if (n.includes('google uk english male')) s += 85
-  else if (/\b(oliver|arthur|jamie|malcolm)\b/.test(n)) s += 80
-  // Newer macOS en-GB male voices — casual, but serviceable.
-  else if (/\b(reed|rocko|eddy)\b/.test(n)) s += 40
+  // French female voices on macOS, best first.
+  if (n.startsWith('audrey')) s += 100
+  else if (n.startsWith('amelie') || n.startsWith('am\u00e9lie')) s += 90
+  else if (n.startsWith('aurelie') || n.startsWith('aur\u00e9lie')) s += 80
+  else if (n.startsWith('marie')) s += 40
 
   // Higher-quality variants of whatever matched above.
   if (n.includes('premium')) s += 30
-  else if (n.includes('enhanced')) s += 20
+  else if (n.includes('enhanced') || n.includes('am\u00e9lior\u00e9')) s += 20
 
-  if (/en[-_]gb/i.test(v.lang)) s += 25
-  else if (/^en/i.test(v.lang)) s += 5
+  if (/fr[-_]fr/i.test(v.lang)) s += 25
+  else if (/^fr/i.test(v.lang)) s += 5
 
-  // Voices that clearly aren't a butler.
+  // Voices that clearly aren't the character.
   if (/grandma|grandpa|bubbles|jester|bells|boing|whisper|zarvox|superstar|trinoids|wobble|bahh|organ|cellos|bad news|good news/.test(n)) {
     s -= 200
   }
-  // Female-presenting names across the English sets.
-  if (/\b(flo|sandy|shelley|kate|serena|fiona|moira|karen|tessa|samantha|zoe|allison|ava|susan)\b/.test(n)) {
+  // Male-presenting names across the French sets — this voice should be female.
+  if (/\b(thomas|daniel|nicolas|jacques|paul|maxime|jean)\b/.test(n)) {
     s -= 60
   }
 
@@ -212,7 +210,7 @@ const USABLE = 40
 export function candidateVoices(): SpeechSynthesisVoice[] {
   return speechSynthesis
     .getVoices()
-    .filter((v) => /^en/i.test(v.lang))
+    .filter((v) => /^fr/i.test(v.lang))
     .map((v) => ({ v, s: score(v) }))
     .filter((x) => x.s >= USABLE)
     .sort((a, b) => b.s - a.s)
@@ -236,7 +234,7 @@ function pickVoice(): SpeechSynthesisVoice | null {
     localStorage.removeItem(VOICE_PREF_KEY)
   }
 
-  cachedVoice = candidateVoices()[0] ?? all.find((v) => /^en/i.test(v.lang)) ?? null
+  cachedVoice = candidateVoices()[0] ?? all.find((v) => /^fr/i.test(v.lang)) ?? null
   return cachedVoice
 }
 
@@ -477,11 +475,11 @@ export function createSpeaker(): Speaker {
       const u = new SpeechSynthesisUtterance(text)
       const voice = pickVoice()
       if (voice) u.voice = voice
-      u.lang = voice?.lang ?? 'en-GB'
+      u.lang = voice?.lang ?? 'fr-FR'
       // Deliberate, and deliberately invariant — the character's pace does not
       // change with stakes, and that steadiness is most of the effect. This
       // lands around 130 wpm, below the median for film dialogue.
-      u.rate = 0.92
+      u.rate = 1.1
       // Mid-baritone, and *not* pushed lower for gravitas. The voice is
       // clarity-weighted rather than chest-weighted; dropping it further reads
       // as a film-trailer voiceover, which is the wrong character entirely.
@@ -769,7 +767,7 @@ async function fetchCloudAudio(text: string): Promise<string | null> {
             voice_settings: {
               stability: 0.4,
               similarity_boost: 0.75,
-              speed: 1.05,
+              speed: 1.12,
             },
           }),
         },

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Scene } from './scene/Scene'
 import { Hud } from './ui/Hud'
 import { Boot } from './ui/Boot'
@@ -89,6 +89,20 @@ const LOGOUT = new RegExp(
 )
 
 /**
+ * "Jarvis, barre de texte" — a typed command bar, for a request easier to
+ * type than to say, or a room where saying it out loud isn't an option. The
+ * phrase has to be the whole utterance, same reasoning as LOGOUT: "put a
+ * text box on the barre" is a job for him, not a request for the bar.
+ */
+const TEXTBAR = new RegExp(
+  `^(?:${NAME}[\\s,.:!?-]*)?` +
+    `(?:ouvre|affiche|montre|open|show)?\\s*(?:la|the)?\\s*` +
+    `(?:barre de texte|text bar)` +
+    `(?:\\s+(?:please|s'?il te pla[iî]t|s'?il vous pla[iî]t|stp|${NAME}))*[\\s,.!?]*$`,
+  'i',
+)
+
+/**
  * Started by the launcher, into a window nobody can see.
  *
  * The ignition button assumes someone is looking at it, and the clap listener
@@ -104,6 +118,8 @@ const AUTO =
 export default function App() {
   const store = useStore
   const phase = useStore((s) => s.phase)
+  const textBarOpen = useStore((s) => s.textBarOpen)
+  const [textValue, setTextValue] = useState('')
   const history = useRef<Msg[]>([])
   const speaker = useRef<ReturnType<typeof createSpeaker> | null>(null)
   const voice = useRef<Voice | null>(null)
@@ -312,6 +328,15 @@ export default function App() {
       return
     }
 
+    // "Jarvis, barre de texte" — open the typed bar instead of listening.
+    if (trailing && TEXTBAR.test(trailing)) {
+      store.getState().setError(null)
+      sfx.play('wake')
+      store.getState().setPhase('listening')
+      store.getState().setTextBarOpen(true)
+      return
+    }
+
     store.getState().setError(null)
     sfx.play('wake')
 
@@ -333,6 +358,23 @@ export default function App() {
     void greeting.end()
 
     listen(AWAIT_SPEECH_MS)
+  }
+
+  /** Enter in the text bar: run the typed line exactly like a spoken one,
+   *  then close it. Empty text just closes the bar — an accidental Enter
+   *  shouldn't wake a request out of nothing. */
+  const submitTextBar = (text: string) => {
+    const said = text.trim()
+    store.getState().setTextBarOpen(false)
+    setTextValue('')
+    if (said) void respond(said)
+  }
+
+  /** Escape in the text bar: close it, said nothing. */
+  const closeTextBar = () => {
+    store.getState().setTextBarOpen(false)
+    setTextValue('')
+    if (store.getState().phase === 'listening') goDormant()
   }
 
   /**
@@ -794,6 +836,27 @@ export default function App() {
       <Boot />
       <Diagnostics />
       <Ignition onStart={() => void powerOn()} />
+      {textBarOpen && (
+        <div className="text-bar">
+          <input
+            autoFocus
+            type="text"
+            value={textValue}
+            placeholder="Type your request, sir…"
+            onChange={(e) => setTextValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                submitTextBar(textValue)
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                closeTextBar()
+              }
+            }}
+            onBlur={closeTextBar}
+          />
+        </div>
+      )}
     </>
   )
 }

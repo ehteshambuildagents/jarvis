@@ -73,6 +73,35 @@ body::after {
 .corner-bl { bottom: 26px; left: 26px; border-right: 0; border-top: 0; }
 .corner-br { bottom: 26px; right: 26px; border-left: 0; border-top: 0; }
 
+/* Work progress — an indeterminate bar in the top-left while JARVIS is
+   thinking or using a tool. There is no real percentage to report, so it
+   loops rather than filling to a number that would be a lie. */
+.work-progress {
+  position: absolute;
+  top: 64px;
+  left: 30px;
+  width: 140px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.work-progress-fill {
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  animation: work-progress-slide 1.1s ease-in-out infinite;
+}
+@keyframes work-progress-slide {
+  0%   { left: -40%; }
+  100% { left: 100%; }
+}
+
 .hud-top {
   position: absolute;
   top: 44px;
@@ -1895,4 +1924,36 @@ kbd {
   object-fit: cover;
   transform: scaleX(-1);
   background: #000;
+}
+
+/* "Jarvis, barre de texte" -- a typed command bar, bottom-centre, for a
+   request easier to type than to say. Same glass-and-glow language as
+   .tool-badge, just anchored to the opposite edge so it never fights the
+   status chrome up top. */
+.text-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 48px));
+  z-index: 20;
+}
+
+.text-bar input {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: 'Chakra Petch', system-ui, sans-serif;
+  font-size: 15px;
+  color: #eaffff;
+  padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 10%, rgba(2, 10, 12, 0.75));
+  backdrop-filter: blur(7px);
+  box-shadow: 0 0 34px color-mix(in srgb, var(--accent) 26%, transparent);
+  outline: none;
+}
+
+.text-bar input::placeholder {
+  color: color-mix(in srgb, var(--accent) 55%, #7fa3a3);
 }

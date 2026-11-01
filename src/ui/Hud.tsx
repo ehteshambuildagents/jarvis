@@ -187,6 +187,12 @@ export function Hud() {
       <Corner at="bl" />
       <Corner at="br" />
 
+      {(phase === 'thinking' || phase === 'tooling') && (
+        <div className="work-progress">
+          <div className="work-progress-fill" />
+        </div>
+      )}
+
       <header className="hud-top">
         {ui.chrome.brand && (
           <div className="brand">
