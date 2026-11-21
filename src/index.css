@@ -1995,7 +1995,9 @@ kbd {
   position: absolute;
   top: 112px;
   width: clamp(232px, 21vw, 330px);
-  max-height: calc(100vh - 330px);
+  /* Top at 112px (under the title and the top-right buttons); the bottom stops 94px above the screen edge, clear of
+     the corner brackets (~72px from the bottom) and the shortcuts bar. It was 100vh - 330px, which left ~218px unused. */
+  max-height: calc(100vh - 206px);
   display: flex;
   flex-direction: column;
   gap: 14px;
