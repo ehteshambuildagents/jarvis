@@ -55,7 +55,7 @@ export function Micro() {
         style={{ ['--lvl' as string]: on ? Math.min(1, level * 1.4) : 0 }}
         aria-pressed={on}
         aria-label="Micro"
-        title={PUSH_TO_TALK ? 'Maintenir pour parler (ou la barre Espace)' : 'Parler (Espace)'}
+        title={PUSH_TO_TALK ? 'Maintenir pour parler (ou Espace, ou ⌘ gauche)' : 'Parler (Espace)'}
         {...handlers}
       >
         <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">

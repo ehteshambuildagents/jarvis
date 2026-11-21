@@ -59,6 +59,8 @@ const AWAIT_SPEECH_MS = 14000
  *  drops back to standby. Long enough that you don't have to say the name
  *  again to continue a thought. */
 const FOLLOW_UP_MS = 11000
+/** ⌘ must stay down alone this long before it opens the microphone: shorter is a shortcut (⌘R, ⌘C…). */
+const CMD_HOLD_MS = 220
 
 /** crypto.randomUUID needs a secure context, which a LAN address over plain
  *  http is not. Not worth failing a whole turn over an id. */
@@ -147,6 +149,10 @@ export default function App() {
    *  voice loop only listens while this is true. */
   const pttActive = useRef(false)
   const pttGuard = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Left ⌘ is down and waiting out CMD_HOLD_MS. */
+  const cmdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** The current hold was started by ⌘ (so ⌘ coming up ends it). */
+  const cmdHeld = useRef(false)
 
   // -- helpers --------------------------------------------------------------
 
@@ -857,6 +863,29 @@ export default function App() {
       const tag = (e.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
 
+      // Left ⌘ (the key left of the space bar) talks too: hold it, let go to
+      // cut. ⌘ is mostly a shortcut modifier, so the microphone only opens if it
+      // stays down on its own for CMD_HOLD_MS; any other key in that window
+      // means a shortcut and cancels. Not at the start screen or during boot.
+      if (PUSH_TO_TALK) {
+        if (e.code === 'MetaLeft') {
+          if (!e.repeat && !cmdTimer.current && !pttHeld.current) {
+            cmdTimer.current = setTimeout(() => {
+              cmdTimer.current = null
+              const ph = store.getState().phase
+              if (ph === 'offline' || ph === 'boot') return
+              cmdHeld.current = true
+              void pttPress()
+            }, CMD_HOLD_MS)
+          }
+          return
+        }
+        if (cmdTimer.current) {
+          clearTimeout(cmdTimer.current)
+          cmdTimer.current = null
+        }
+      }
+
       // V auditions the next British voice installed on this machine. Which
       // ones exist varies per Mac, so hearing them beats trusting a ranking.
       // Bare V only — ⌘V and ⌃V are paste, and swallowing those was rude.
@@ -948,7 +977,9 @@ export default function App() {
 
       // Space starts a turn without the wake word. Worth using while filming so
       // a missed wake word doesn't cost a take.
-      if (e.code !== 'Space' || e.repeat) return
+      // A chord (⌘Space opens Spotlight, ⌃Space switches input source) is not a
+      // request to talk, and its default action is left alone.
+      if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
       e.preventDefault()
 
       if (PUSH_TO_TALK) {
@@ -964,7 +995,19 @@ export default function App() {
     // close the microphone: key up, window blur, tab hidden, and the MICRO
     // button's own events (sent by the Dock).
     const onKeyUp = (e: KeyboardEvent) => {
-      if (!PUSH_TO_TALK || e.code !== 'Space') return
+      if (!PUSH_TO_TALK) return
+      if (e.code === 'MetaLeft') {
+        if (cmdTimer.current) {
+          clearTimeout(cmdTimer.current)
+          cmdTimer.current = null
+        }
+        if (cmdHeld.current) {
+          cmdHeld.current = false
+          void pttRelease()
+        }
+        return
+      }
+      if (e.code !== 'Space') return
       // Closing the microphone must never depend on where the key came up: if
       // focus moved into a field while Space was down, the release still counts.
       // Only the preventDefault is skipped for form fields, so typing is untouched.
@@ -972,7 +1015,15 @@ export default function App() {
       if (tag !== 'INPUT' && tag !== 'TEXTAREA') e.preventDefault()
       void pttRelease()
     }
-    const onAway = () => void pttRelease()
+    const onAway = () => {
+      // ⌘Tab and friends take the window away before ⌘ comes up.
+      if (cmdTimer.current) {
+        clearTimeout(cmdTimer.current)
+        cmdTimer.current = null
+      }
+      cmdHeld.current = false
+      void pttRelease()
+    }
     const onVisibility = () => {
       if (document.hidden) void pttRelease()
     }

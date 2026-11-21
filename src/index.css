@@ -2094,8 +2094,7 @@ kbd {
 .pn-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pn-ghost { opacity: 0.55; }
 
-/* The galaxy lives inside its card. */
-.pn-galaxie { padding: 10px 10px 12px; }
+/* The galaxy is laid over the reactor (see .galaxie-centre below). */
 .galaxie { position: relative; width: 100%; }
 .galaxie-stage {
   position: relative;
@@ -2249,4 +2248,31 @@ kbd {
 @media (max-width: 720px) {
   .log, .caption, .error { max-width: calc(100vw - 48px); }
   .log { width: calc(100vw - 48px); }
+}
+
+/* The galaxy over the heart of JARVIS: centred between the two side panels, so
+   the reactor sits in the middle of the stars. The stage takes the pointer
+   (drag to turn, hover for a tooltip); the panels and the log paint over it. */
+.galaxie-centre {
+  position: absolute;
+  top: 96px;
+  bottom: 96px;
+  left: calc(var(--pn-w) + 72px);
+  right: calc(var(--pn-w) + 72px);
+  width: auto;
+  pointer-events: none;
+}
+.galaxie-centre .galaxie-stage {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  pointer-events: auto;
+}
+.galaxie-centre .galaxie-legend {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -20px;
+  margin: 0;
+  pointer-events: none;
 }

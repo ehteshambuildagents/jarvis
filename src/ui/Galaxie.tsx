@@ -175,20 +175,7 @@ export function Galaxie() {
         prev = o
       }
 
-      // Core
-      const g = ctx.createRadialGradient(core.sx, core.sy, 0, core.sx, core.sy, R * 0.22)
-      g.addColorStop(0, color)
-      g.addColorStop(1, 'transparent')
-      ctx.globalAlpha = 0.55
-      ctx.fillStyle = g
-      ctx.beginPath()
-      ctx.arc(core.sx, core.sy, R * 0.22, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.globalAlpha = 1
-      ctx.fillStyle = '#fff'
-      ctx.beginPath()
-      ctx.arc(core.sx, core.sy, 3.2, 0, Math.PI * 2)
-      ctx.fill()
+      // No core drawn here: the galaxy is laid over the reactor, which IS the core.
 
       // Stars, far to near.
       list.sort((a, b) => b.p.depth - a.p.depth)
@@ -263,7 +250,7 @@ export function Galaxie() {
   const vide = entries.length === 0
 
   return (
-    <section className="galaxie" aria-label="Galaxie : vos échanges et vos systèmes en étoiles">
+    <section className="galaxie galaxie-centre" aria-label="Galaxie : vos échanges et vos systèmes en étoiles">
       <div
         ref={wrap}
         className="galaxie-stage"

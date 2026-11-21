@@ -4,7 +4,6 @@ import { effacerHistorique, groupSeances, useHistorique } from '../lib/historiqu
 import { attendreAgenda, useAgenda } from '../lib/agenda'
 import { dayKey } from '../lib/agenda-reponse'
 import { demander } from '../lib/actions'
-import { Galaxie } from './Galaxie'
 
 /**
  * The permanent panels: clock, linked systems and today's agenda on the left,
@@ -177,9 +176,6 @@ export function Panneaux() {
         {ui.chrome.systems && <CarteSystemes />}
       </div>
       <div className="pn-col pn-right">
-        <Carte titre="Galaxie" className="pn-galaxie">
-          <Galaxie />
-        </Carte>
         <CarteSeances />
       </div>
     </>

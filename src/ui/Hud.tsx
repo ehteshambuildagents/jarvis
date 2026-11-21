@@ -8,6 +8,7 @@ import { Pointer } from './Pointer'
 import { GestureGuide } from './GestureGuide'
 import { Micro } from './Micro'
 import { Panneaux } from './Panneaux'
+import { Galaxie } from './Galaxie'
 import { PUSH_TO_TALK } from '../config'
 
 const statusText: Record<Phase, string> = {
@@ -185,6 +186,10 @@ export function Hud() {
       {/* First in the tree on purpose. Everything after it is positioned with
           `z-index: auto`, so paint order is document order and the sweep stays
           behind the transcript and the panels without a z-index war. */}
+      {/* The galaxy sits on the reactor, first in the tree so everything else
+          (panels, transcript, blades) paints over it. FOCUS hides it too. */}
+      {!focusMode && <Galaxie />}
+
       <BladeSweep />
 
       <Corner at="tl" />
@@ -303,7 +308,7 @@ export function Hud() {
           <span className="hint">
             {PUSH_TO_TALK ? (
               <>
-                maintenez <kbd>Micro</kbd> ou <kbd>Espace</kbd> pour parler · relâchez pour couper
+                maintenez <kbd>Micro</kbd>, <kbd>Espace</kbd> ou <kbd>⌘</kbd> pour parler · relâchez pour couper
               </>
             ) : (
               <>
