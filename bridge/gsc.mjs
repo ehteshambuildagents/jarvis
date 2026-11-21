@@ -24,6 +24,8 @@ const API = 'https://www.googleapis.com/webmasters/v3/sites'
 const LAG_DAYS = 3
 const WINDOW_DAYS = 28
 const TIMEOUT_MS = 20_000
+/** Google's answers here are a few hundred bytes; anything bigger is refused unread. */
+const MAX_BYTES = 1_000_000
 
 const b64u = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url')
 const jour = (ms) => new Date(ms).toISOString().slice(0, 10)
@@ -42,6 +44,7 @@ export function createGsc({
   fetchImpl = fetch,
   readFileImpl = readFile,
   now = Date.now,
+  timeoutMs = TIMEOUT_MS,
 } = {}) {
   let key = null
   let token = null
@@ -61,13 +64,60 @@ export function createGsc({
     return key
   }
 
+  /** Reads the body with a byte budget (streamed when possible), then parses it as JSON ({} if it is not). */
+  async function lireCorps(res) {
+    const declare = Number(res.headers?.get?.('content-length'))
+    if (declare > MAX_BYTES) throw new Error('réponse de Google trop volumineuse')
+    let texte
+    if (res.body?.getReader) {
+      const lecteur = res.body.getReader()
+      const morceaux = []
+      let total = 0
+      for (;;) {
+        const { done, value } = await lecteur.read()
+        if (done) break
+        total += value.byteLength
+        if (total > MAX_BYTES) {
+          lecteur.cancel().catch(() => {})
+          throw new Error('réponse de Google trop volumineuse')
+        }
+        morceaux.push(value)
+      }
+      texte = Buffer.concat(morceaux).toString('utf8')
+    } else {
+      texte = await res.text()
+      if (texte.length > MAX_BYTES) throw new Error('réponse de Google trop volumineuse')
+    }
+    try {
+      return JSON.parse(texte)
+    } catch {
+      return {}
+    }
+  }
+
+  /**
+   * One request, from the first byte sent to the last byte of the body, under ONE deadline.
+   * Returns {ok, status, data}. A body that never finishes ends as "Google injoignable".
+   */
   async function http(url, init) {
     const ctl = new AbortController()
-    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
+    let timer
+    const delai = new Promise((_, rejeter) => {
+      timer = setTimeout(() => {
+        ctl.abort()
+        rejeter(new Error('Google injoignable'))
+      }, timeoutMs)
+    })
     try {
-      return await fetchImpl(url, { ...init, signal: ctl.signal })
-    } catch {
-      throw new Error('Google injoignable')
+      return await Promise.race([
+        (async () => {
+          const res = await fetchImpl(url, { ...init, signal: ctl.signal })
+          return { ok: res.ok, status: res.status, data: await lireCorps(res) }
+        })(),
+        delai,
+      ])
+    } catch (e) {
+      throw /trop volumineuse|injoignable/.test(e?.message ?? '') ? e : new Error('Google injoignable')
     } finally {
       clearTimeout(timer)
     }
@@ -89,7 +139,7 @@ export function createGsc({
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
     })
-    const data = await res.json().catch(() => ({}))
+    const data = res.data
     if (!res.ok || typeof data.access_token !== 'string') {
       throw new Error(`Google refuse la clé du compte de service (${clean(data.error_description || data.error || res.status, 80)})`)
     }
@@ -104,13 +154,12 @@ export function createGsc({
       body: JSON.stringify({ startDate, endDate }),
     })
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      const why = clean(data?.error?.message, 100)
+      const why = clean(res.data?.error?.message, 100)
       if (res.status === 403) throw new Error('accès refusé : ajoutez l’adresse du compte de service comme utilisateur dans Search Console')
       if (res.status === 401) token = null
       throw new Error(`Search Console a répondu ${res.status}${why ? ` (${why})` : ''}`)
     }
-    const row = (await res.json()).rows?.[0] ?? {}
+    const row = res.data.rows?.[0] ?? {}
     return { clicks: row.clicks ?? 0, impressions: row.impressions ?? 0, ctr: row.ctr ?? 0, position: row.position ?? 0 }
   }
 

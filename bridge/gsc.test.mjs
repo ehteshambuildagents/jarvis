@@ -11,7 +11,7 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', {
 const KEY = JSON.stringify({ client_email: 'jarvis@projet.iam.gserviceaccount.com', private_key: privateKey, token_uri: 'https://evil.example/token' })
 const reader = (txt) => async () => txt
 const NOW = Date.parse('2026-11-21T12:00:00Z')
-const rep = (status, body) => ({ ok: status < 400, status, json: async () => body })
+const rep = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) })
 
 test('assertion : JWT RS256 signé avec la clé, portée en lecture seule, valable 1 h', () => {
   const jwt = signAssertion({ email: 'a@b.iam.gserviceaccount.com', privateKey, now: NOW })
@@ -58,4 +58,33 @@ test('erreurs : clé illisible ou invalide, 403 explicite, Google refuse la clé
   await assert.rejects(() => run(reader(KEY)), /ajoutez l’adresse du compte de service/)
   await assert.rejects(() => run(reader(KEY), async () => rep(400, { error: 'invalid_grant', error_description: 'Invalid JWT' })), /refuse la clé.*Invalid JWT/)
   await assert.rejects(() => run(reader(KEY), async () => { throw new Error('ECONNRESET') }), /Google injoignable/)
+})
+
+test('sécurité : un corps de réponse qui ne vient jamais ne fige pas la tâche (délai tenu jusqu\'au bout)', async () => {
+  const bloque = { ok: true, status: 200, json: () => new Promise(() => {}), text: () => new Promise(() => {}) }
+  const g = createGsc({ keyPath: '/k', fetchImpl: async () => bloque, readFileImpl: reader(KEY), now: () => NOW, timeoutMs: 80 })
+  const t0 = Date.now()
+  await assert.rejects(() => g.fetchVisibilite(), /Google injoignable/)
+  assert.ok(Date.now() - t0 < 2000)
+})
+
+test('sécurité : une réponse démesurée est refusée avant d\'être analysée', async () => {
+  const gros = { ok: true, status: 200, headers: new Map([['content-length', String(50_000_000)]]), json: async () => ({}), text: async () => 'x'.repeat(10) }
+  const g = createGsc({ keyPath: '/k', fetchImpl: async () => gros, readFileImpl: reader(KEY), now: () => NOW })
+  await assert.rejects(() => g.fetchVisibilite(), /trop volumineuse/)
+})
+
+test('flux réel (Response) : réponse normale lue, flux sans taille déclarée coupé au-delà de 1 Mo', async () => {
+  const normale = async (url) => (String(url).includes('oauth2')
+    ? new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }), { status: 200 })
+    : new Response(JSON.stringify({ rows: [{ clicks: 3, impressions: 30, ctr: 0.1, position: 5 }] }), { status: 200 }))
+  const v = await createGsc({ keyPath: '/k', fetchImpl: normale, readFileImpl: reader(KEY), now: () => NOW }).fetchVisibilite()
+  assert.equal(v.clicks, 3); assert.equal(v.impressions, 30)
+
+  let envoyes = 0
+  const infini = async (url) => (String(url).includes('oauth2')
+    ? new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }), { status: 200 })
+    : new Response(new ReadableStream({ pull(c) { envoyes += 1; c.enqueue(new Uint8Array(400_000)); } }), { status: 200 }))
+  await assert.rejects(() => createGsc({ keyPath: '/k', fetchImpl: infini, readFileImpl: reader(KEY), now: () => NOW }).fetchVisibilite(), /trop volumineuse/)
+  assert.ok(envoyes < 20)   // la lecture s'arrête vite : pas de flux avalé en entier
 })
