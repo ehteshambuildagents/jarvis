@@ -9,6 +9,20 @@ let ctx: AudioContext | null = null
 let analyser: AnalyserNode | null = null
 let buf: Uint8Array | null = null
 
+/**
+ * Whether the browser already lets this page use the microphone, WITHOUT opening it.
+ * Opening the device can take many seconds on some machines (and freezes the page meanwhile);
+ * asking the permission state is instant.
+ */
+export async function permissionMicro(): Promise<'granted' | 'denied' | 'prompt' | 'inconnue'> {
+  try {
+    const r = await navigator.permissions.query({ name: 'microphone' as PermissionName })
+    return r.state
+  } catch {
+    return 'inconnue'
+  }
+}
+
 export async function getMic(): Promise<MediaStream> {
   if (stream) return stream
   stream = await navigator.mediaDevices.getUserMedia({
