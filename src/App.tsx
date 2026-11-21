@@ -865,7 +865,21 @@ export default function App() {
 
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      // Any other key while ⌘ is waiting means a shortcut (⌘C…), wherever the focus is.
+      if (e.code !== 'MetaLeft' && cmdTimer.current) {
+        clearTimeout(cmdTimer.current)
+        cmdTimer.current = null
+      }
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        // Only fields you type in swallow ⌘. A checkbox or a drop-down keeps the focus
+        // after a click, and ⌘ must still talk then (it types nothing there).
+        const el = e.target as HTMLInputElement
+        const saisie =
+          tag === 'TEXTAREA' ||
+          el.isContentEditable ||
+          (tag === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|file|color|image)$/.test(el.type))
+        if (!(PUSH_TO_TALK && e.code === 'MetaLeft' && !saisie)) return
+      }
 
       // Left ⌘ (the key left of the space bar) talks too: hold it, let go to
       // cut. ⌘ is mostly a shortcut modifier, so the microphone only opens if it
