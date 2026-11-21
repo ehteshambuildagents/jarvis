@@ -762,16 +762,12 @@ export default function App() {
       }, 200)
     }
 
-    // The microphone is asked for NOW, while the start-up screen plays, not after it: the permission
-    // prompt, or a headset waking up, can take seconds, and the screen used to sit at 97 % waiting
-    // for it. (It also runs inside the click's own user-activation window, which the audio needs.)
-    const analyseur = startAnalyser().then(
-      () => true,
-      () => false,
-    )
-
     // The start-up screen in Boot.tsx plays for this long before the live interface takes over.
     // Kept a touch under the boot cue so the music is still rising as the reactor lands.
+    //
+    // The microphone is NOT asked for before this wait. It was tried (to hide the permission prompt
+    // and a slow device behind the animation), and on the owner's machine the page then did not
+    // draw at all until the microphone answered: the progress bar sat at 0 and jumped to 97 %.
     await waitBoot(9200) // boot sequence; a click or a key (Boot.tsx) cuts it short
     // Each step that can take a while says what it is, on the boot screen and in the console:
     // a percentage stuck near the end must never be a mystery.
@@ -792,7 +788,9 @@ export default function App() {
     // getUserMedia stream; speech recognition does not, and gets its own. So a
     // failure here costs the animation and nothing else — saying "voice input
     // is unavailable" was both alarming and untrue.
-    if (!(await etape('autorisation du micro', () => analyseur))) {
+    try {
+      await etape('autorisation du micro', () => startAnalyser())
+    } catch {
       console.warn(
         '[jarvis] no microphone stream — the reactor will not pulse with your ' +
           'voice. Speech recognition is unaffected.',
