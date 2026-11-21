@@ -55,7 +55,12 @@ function emit() {
   for (const l of listeners) l()
 }
 
+/** Ids of lines wiped by effacerHistorique(). The live conversation still holds
+ *  them in memory; without this, the next exchange would write them back. */
+const erased = new Set<string>()
+
 export function effacerHistorique() {
+  for (const t of useStore.getState().turns) erased.add(t.id)
   entries = []
   persist()
   emit()
@@ -90,6 +95,7 @@ export function startRecording() {
     let changed = false
     const next = entries.slice()
     for (const t of turns) {
+      if (erased.has(t.id)) continue
       const text = t.text.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT)
       if (!text) continue
       const at = firstSeen.get(t.id) ?? Date.now()

@@ -36,6 +36,7 @@ import { probeCapabilities } from './lib/capabilities'
 import { env, PUSH_TO_TALK } from './config'
 import { startRecording } from './lib/historique'
 import { startAgendaCapture } from './lib/agenda'
+import { registerActions } from './lib/actions'
 
 /**
  * The conversation.
@@ -531,6 +532,21 @@ export default function App() {
     if (store.getState().phase === 'listening' && !confirmWait.current) goDormant()
   }
 
+  /** Space in always-listening mode: power on, interrupt, or start a turn. */
+  const startTurnFromKey = () => {
+    const phase = store.getState().phase
+    if (phase === 'offline') {
+      void powerOn()
+    } else if (phase === 'boot') {
+      /* ignore — the boot sequence owns the phase until it finishes */
+    } else if (phase === 'thinking' || phase === 'tooling' || phase === 'speaking') {
+      onSpeechStart()
+      listen(AWAIT_SPEECH_MS)
+    } else {
+      onWake('')
+    }
+  }
+
   // -- power on -------------------------------------------------------------
 
   const powerOn = async () => {
@@ -940,21 +956,7 @@ export default function App() {
         return
       }
 
-      const phase = store.getState().phase
-      if (phase === 'offline') {
-        void powerOn()
-      } else if (phase === 'boot') {
-        /* ignore — the boot sequence owns the phase until it finishes */
-      } else if (
-        phase === 'thinking' ||
-        phase === 'tooling' ||
-        phase === 'speaking'
-      ) {
-        onSpeechStart()
-        listen(AWAIT_SPEECH_MS)
-      } else {
-        onWake('')
-      }
+      startTurnFromKey()
     }
     window.addEventListener('keydown', onKey)
 
@@ -963,33 +965,36 @@ export default function App() {
     // button's own events (sent by the Dock).
     const onKeyUp = (e: KeyboardEvent) => {
       if (!PUSH_TO_TALK || e.code !== 'Space') return
+      // Closing the microphone must never depend on where the key came up: if
+      // focus moved into a field while Space was down, the release still counts.
+      // Only the preventDefault is skipped for form fields, so typing is untouched.
       const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      e.preventDefault()
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA') e.preventDefault()
       void pttRelease()
     }
     const onAway = () => void pttRelease()
     const onVisibility = () => {
       if (document.hidden) void pttRelease()
     }
-    const onPtt = (ev: Event) => {
-      if ((ev as CustomEvent).detail === 'down') void pttPress()
-      else void pttRelease()
-    }
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onAway)
     document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('jarvis:ptt', onPtt)
 
     // The dashboard asks JARVIS something through this event instead of
     // reaching into App: same path as a line typed in the text bar.
-    const onDemande = (ev: Event) => {
-      const said = String((ev as CustomEvent).detail ?? '').trim()
-      const phase = store.getState().phase
-      if (!said || phase === 'offline' || phase === 'boot') return
-      demandeRef.current(said)
-    }
-    window.addEventListener('jarvis:demande', onDemande)
+    // The buttons reach App through registered callbacks rather than DOM events,
+    // so nothing else running in the page can open the microphone or send a
+    // request to the agent by dispatching an event on `window`.
+    registerActions({
+      ptt: (down) => void (down ? pttPress() : pttRelease()),
+      demander: (text) => {
+        const said = text.trim()
+        const phase = store.getState().phase
+        if (!said || phase === 'offline' || phase === 'boot') return
+        demandeRef.current(said)
+      },
+      space: () => startTurnFromKey(),
+    })
     startRecording()
     startAgendaCapture()
 
@@ -999,8 +1004,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onAway)
       document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('jarvis:ptt', onPtt)
-      window.removeEventListener('jarvis:demande', onDemande)
+      registerActions(null)
       clearIdle()
       if (voicePoll.current) clearInterval(voicePoll.current)
       voice.current?.stop()

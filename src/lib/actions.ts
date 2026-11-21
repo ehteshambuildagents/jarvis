@@ -1,17 +1,36 @@
-/** Small bridges from the buttons to App, kept out of the component files. */
+/**
+ * How the buttons reach App.
+ *
+ * App registers these callbacks once; the components call them. It used to be
+ * DOM events on `window`, which meant any script running in the page could open
+ * the microphone or send a request to the agent just by dispatching one. A
+ * registered callback is not reachable from outside the app's own modules.
+ */
 
-/** Push-to-talk: the MICRO button went down (true) or came up (false). App
- *  listens and opens or closes the microphone. Releasing twice is harmless. */
+type Handlers = {
+  /** Push-to-talk: the MICRO button went down (true) or came up (false). */
+  ptt: (down: boolean) => void
+  /** Ask JARVIS something exactly as if it had been typed in the text bar. */
+  demander: (text: string) => void
+  /** The Space key, in always-listening mode. */
+  space: () => void
+}
+
+let handlers: Handlers | null = null
+
+export function registerActions(next: Handlers | null) {
+  handlers = next
+}
+
+/** Releasing twice is harmless. */
 export function ptt(down: boolean) {
-  window.dispatchEvent(new CustomEvent('jarvis:ptt', { detail: down ? 'down' : 'up' }))
+  handlers?.ptt(down)
 }
 
-/** Same Space key press the keyboard handler listens for (always-listening mode). */
 export function pressSpace() {
-  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }))
+  handlers?.space()
 }
 
-/** Ask JARVIS something exactly as if it had been typed in the text bar. */
 export function demander(texte: string) {
-  window.dispatchEvent(new CustomEvent('jarvis:demande', { detail: texte }))
+  handlers?.demander(texte)
 }
