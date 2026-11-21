@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../store'
 import { skipBoot } from '../lib/boot-skip'
-import { avancement } from '../lib/boot-progress'
+import { avancement, DUREE_MS } from '../lib/boot-progress'
 
 /**
  * The start-up screen: one large percentage over a glowing progress bar, with the boot log
@@ -34,6 +34,7 @@ const ETAPES = [
 
 export function Boot() {
   const phase = useStore((s) => s.phase)
+  const bootStep = useStore((s) => s.bootStep)
   const reduced = useReducedMotion()
   const [t, setT] = useState(0)
   const [passe, setPasse] = useState(false)
@@ -102,11 +103,19 @@ export function Boot() {
   const p = avancement(t, passe)
   const pct = Math.min(99, Math.floor(p * 100))
   const lignes = Math.min(ETAPES.length, 1 + Math.floor(p * ETAPES.length))
+  // Past the sequence's own length the screen is waiting on something real: say what, and for how long.
+  const attente =
+    bootStep && t > DUREE_MS ? `En attente : ${bootStep.label} · ${Math.max(0, Math.floor((Date.now() - bootStep.since) / 1000))} s` : undefined
 
   return (
     <AnimatePresence>
       <motion.div className="boot" initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }}>
-        <Progression pct={pct} lignes={lignes} etape={ETAPES[lignes - 1]} />
+        <Progression
+          pct={pct}
+          lignes={lignes}
+          etape={attente ?? ETAPES[lignes - 1]}
+          attente={attente}
+        />
         <div className="boot-skip">clic ou touche pour passer</div>
       </motion.div>
     </AnimatePresence>
@@ -114,7 +123,7 @@ export function Boot() {
 }
 
 /** The screen itself: title, big percentage, bar, and the log under it. */
-function Progression({ pct, lignes, etape }: { pct: number; lignes: number; etape: string }) {
+function Progression({ pct, lignes, etape, attente }: { pct: number; lignes: number; etape: string; attente?: string }) {
   return (
     <div className="boot-prog" style={{ ['--pct' as string]: pct }}>
       <span className="boot-coin boot-coin-hg" />
@@ -150,6 +159,7 @@ function Progression({ pct, lignes, etape }: { pct: number; lignes: number; etap
             {l}
           </li>
         ))}
+        {attente && <li className="attente">{attente}</li>}
       </ul>
     </div>
   )

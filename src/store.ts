@@ -230,6 +230,8 @@ type State = {
   looking: string | null
   /** Transient status line during boot, e.g. the voice model download. */
   bootNote: string
+  /** What the start-up is waiting for right now, and since when (ms): shown on the boot screen. */
+  bootStep: { label: string; since: number } | null
   /** Cards currently on the display, newest last. */
   panels: Panel[]
   /** Blades currently open, newest last — which is also front-most. */
@@ -250,6 +252,7 @@ type State = {
   setGestures: (on: boolean) => void
   setLooking: (why: string | null) => void
   setBootNote: (n: string) => void
+  setBootStep: (label: string | null) => void
   setTextBarOpen: (open: boolean) => void
   pushPanel: (p: Panel) => void
   clearPanels: () => void
@@ -292,6 +295,7 @@ export const useStore = create<State>((set) => ({
   focusedBlade: null,
   expandedBlade: null,
   bootNote: '',
+  bootStep: null,
   ui: defaultUi(),
   textBarOpen: false,
   focusMode: false,
@@ -301,6 +305,7 @@ export const useStore = create<State>((set) => ({
   setGestures: (gestures) => set({ gestures }),
   setLooking: (looking) => set({ looking }),
   setBootNote: (bootNote) => set({ bootNote }),
+  setBootStep: (label) => set({ bootStep: label ? { label, since: Date.now() } : null }),
   setTextBarOpen: (textBarOpen) => set({ textBarOpen }),
   // Three is as many as fits around the reactor without crowding it. Sticky
   // panels are exempt from the cull — the tool description promises they stay

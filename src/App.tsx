@@ -762,12 +762,29 @@ export default function App() {
       }, 200)
     }
 
-    // Long enough for the four-beat start-up sequence in Boot.tsx to play —
-    // status bar, rings, suit schematic, reactor power-up — before the live
-    // interface takes over. Kept a touch under the boot cue so the music is
-    // still rising as the reactor lands.
+    // The microphone is asked for NOW, while the start-up screen plays, not after it: the permission
+    // prompt, or a headset waking up, can take seconds, and the screen used to sit at 97 % waiting
+    // for it. (It also runs inside the click's own user-activation window, which the audio needs.)
+    const analyseur = startAnalyser().then(
+      () => true,
+      () => false,
+    )
+
+    // The start-up screen in Boot.tsx plays for this long before the live interface takes over.
+    // Kept a touch under the boot cue so the music is still rising as the reactor lands.
     await waitBoot(9200) // boot sequence; a click or a key (Boot.tsx) cuts it short
-    await warming
+    // Each step that can take a while says what it is, on the boot screen and in the console:
+    // a percentage stuck near the end must never be a mystery.
+    const etape = async <T,>(libelle: string, travail: () => Promise<T>): Promise<T> => {
+      store.getState().setBootStep(libelle)
+      const t0 = Date.now()
+      try {
+        return await travail()
+      } finally {
+        console.info(`[jarvis] démarrage : ${libelle} — ${Date.now() - t0} ms`)
+      }
+    }
+    await etape('liaison avec le pont', () => warming)
     store.getState().setConnected(connectedLabels())
     store.getState().setVoice(currentVoiceName())
 
@@ -775,9 +792,7 @@ export default function App() {
     // getUserMedia stream; speech recognition does not, and gets its own. So a
     // failure here costs the animation and nothing else — saying "voice input
     // is unavailable" was both alarming and untrue.
-    try {
-      await startAnalyser()
-    } catch {
+    if (!(await etape('autorisation du micro', () => analyseur))) {
       console.warn(
         '[jarvis] no microphone stream — the reactor will not pulse with your ' +
           'voice. Speech recognition is unaffected.',
@@ -787,18 +802,21 @@ export default function App() {
     // Ask the bridge which speech engines exist before the loop starts, so the
     // first turn already uses ElevenLabs when a key is present and the browser
     // fallback when it is not — no flag, no reload.
-    await probeCapabilities()
+    await etape('moteurs vocaux', () => probeCapabilities())
 
     // One voice loop, started once, running until the page closes.
-    voice.current = await startVoice({
-      mode,
-      onWake,
-      onSpeechStart,
-      onPartial,
-      onUtterance,
-      onError: onVoiceError,
-    }, { pushToTalk: PUSH_TO_TALK })
+    voice.current = await etape('démarrage de la voix', () =>
+      startVoice({
+        mode,
+        onWake,
+        onSpeechStart,
+        onPartial,
+        onUtterance,
+        onError: onVoiceError,
+      }, { pushToTalk: PUSH_TO_TALK }),
+    )
 
+    store.getState().setBootStep(null)
     store.getState().setPhase('dormant')
   }
 

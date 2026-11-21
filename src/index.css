@@ -1008,6 +1008,9 @@ kbd {
 .boot-journal li::before { content: '\203a  '; opacity: 0.6; }
 .boot-journal li.ok { opacity: 0.85; }
 .boot-journal li.ok::after { content: '  \2713'; color: #7dffb2; }
+.boot-journal li.attente { opacity: 1; color: #ffd27a; animation: bootBlink 1.2s ease-in-out infinite; }
+.boot-journal li.attente::before { content: '\25cf  '; }
+@keyframes bootBlink { 50% { opacity: 0.45; } }
 @keyframes bootLogIn { from { opacity: 0; transform: translateX(-8px); } }
 
 .boot-skip {
