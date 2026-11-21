@@ -141,7 +141,7 @@ export function Accueil() {
           <section className="ac-tuile" style={{ ['--n' as string]: 1 }}>
             <h2>L’entreprise</h2>
             <p className="ac-grand">{euros(c.caMois)}</p>
-            <p className="ac-note">facturé ce mois-ci · {euros(c.caAnnee)} cette année</p>
+            <p className="ac-note">HT facturé ce mois-ci · {euros(c.caAnnee)} HT cette année</p>
             <ul>
               <li><span className="ac-h">{c.devisEnAttente.nombre}</span><span>devis en attente · {euros(c.devisEnAttente.montant)}</span></li>
               <li><span className={`ac-h${nbRelances ? ' alerte' : ''}`}>{nbRelances}</span><span>relance{nbRelances > 1 ? 's' : ''} à faire</span></li>

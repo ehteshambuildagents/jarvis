@@ -130,11 +130,11 @@ export function CarteChiffres() {
       }
     >
       <div className="kpi-grille">
-        <Kpi label="CA du mois" valeur={euros(c.caMois)} />
-        <Kpi label="CA de l’année" valeur={euros(c.caAnnee)} />
-        <Kpi label="Carnet à facturer" valeur={euros(c.carnet)} />
+        <Kpi label="CA du mois · HT" valeur={euros(c.caMois)} />
+        <Kpi label="CA de l’année · HT" valeur={euros(c.caAnnee)} />
+        <Kpi label="Carnet à facturer · HT" valeur={euros(c.carnet)} />
         <Kpi
-          label="Devis en attente"
+          label="Devis en attente · HT"
           valeur={euros(c.devisEnAttente.montant)}
           note={`${c.devisEnAttente.nombre} devis`}
         />
