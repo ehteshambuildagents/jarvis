@@ -22,6 +22,7 @@ import { uiServer } from './ui.mjs'
 import { chromeAvailable, chromeServer } from './chrome.mjs'
 import { visionServer } from './vision.mjs'
 import { checkSite, createJobs, facturesRoute, jobsRoute, makeAgentRunner } from './jobs.mjs'
+import { createGsc } from './gsc.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { readFileSync, realpathSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -133,8 +134,14 @@ const EFFORT = process.env.JARVIS_EFFORT ?? 'high'
  */
 const JOB_MODEL = process.env.JARVIS_JOB_MODEL ?? 'claude-haiku-5-5'
 const SITE_URL = process.env.JARVIS_SITE_URL ?? 'https://lavieenbois83.com'
+// Google visibility straight from Search Console's API when a service account key is configured
+// (JARVIS_GSC_KEY); otherwise the Supermetrics connector is asked, as before.
+const gsc = process.env.JARVIS_GSC_KEY
+  ? createGsc({ keyPath: process.env.JARVIS_GSC_KEY.replace(/^~(?=\/)/, process.env.HOME || ''), site: process.env.JARVIS_GSC_SITE || undefined })
+  : null
+const agentRunner = makeAgentRunner({ query, model: JOB_MODEL, fallbackModel: MODEL })
 const jobs = createJobs({
-  runAgent: makeAgentRunner({ query, model: JOB_MODEL, fallbackModel: MODEL }),
+  runAgent: (kind) => (kind === 'visibilite' && gsc ? gsc.fetchVisibilite() : agentRunner(kind)),
   checkSiteImpl: () => checkSite(SITE_URL),
 })
 const handleJobs = jobsRoute(jobs, { allowNoOrigin: ALLOW_NO_ORIGIN })
