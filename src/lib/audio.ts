@@ -21,6 +21,28 @@ export async function getMic(): Promise<MediaStream> {
   return stream
 }
 
+/**
+ * Really let go of the microphone: stop the tracks (the browser's recording
+ * indicator goes out) and tear the analyser down. The next getMic() asks again;
+ * the permission is already granted, so it is quick and silent.
+ */
+export function releaseMic(): void {
+  stream?.getTracks().forEach((t) => t.stop())
+  stream = null
+  void ctx?.close().catch(() => {})
+  ctx = null
+  analyser = null
+  buf = null
+}
+
+/** Mute or unmute the shared stream without releasing it (for engines that
+ *  keep a reference to the stream, like the voice-activity detector). */
+export function setMicEnabled(on: boolean): void {
+  stream?.getAudioTracks().forEach((t) => {
+    t.enabled = on
+  })
+}
+
 export async function startAnalyser(): Promise<void> {
   if (analyser) return
   const s = await getMic()

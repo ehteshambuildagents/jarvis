@@ -242,7 +242,10 @@ type State = {
   ui: UiState
   /** Whether the typed-text input bar is open, from saying "barre de texte". */
   textBarOpen: boolean
+  /** FOCUS: hides the side chrome and the footer, keeps the reactor and the log. */
+  focusMode: boolean
 
+  toggleFocus: () => void
   setVoice: (v: string) => void
   setGestures: (on: boolean) => void
   setLooking: (why: string | null) => void
@@ -291,7 +294,9 @@ export const useStore = create<State>((set) => ({
   bootNote: '',
   ui: defaultUi(),
   textBarOpen: false,
+  focusMode: false,
 
+  toggleFocus: () => set((s) => ({ focusMode: !s.focusMode })),
   setVoice: (voice) => set({ voice }),
   setGestures: (gestures) => set({ gestures }),
   setLooking: (looking) => set({ looking }),

@@ -128,6 +128,15 @@ export const KOKORO_VOICE = choice(
   'bm_george',
 )
 
+/**
+ * Push-to-talk. ON by default: the microphone is closed unless the MICRO button
+ * (or Space) is held. Letting go closes it again, so nothing in the room is
+ * ever transcribed in between. The price is the wake word: with the mic shut
+ * there is nothing listening for "Hey Jarvis". Set VITE_PUSH_TO_TALK=false in
+ * .env.local to get the old always-listening behaviour back.
+ */
+export const PUSH_TO_TALK = (str(import.meta.env.VITE_PUSH_TO_TALK) ?? 'true').toLowerCase() !== 'false'
+
 export const env = {
   anthropicKey: str(import.meta.env.VITE_ANTHROPIC_API_KEY) ?? '',
   elevenKey: str(import.meta.env.VITE_ELEVENLABS_API_KEY) ?? '',

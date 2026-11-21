@@ -33,7 +33,9 @@ import {
 import { startAnalyser, micLevel } from './lib/audio'
 import { parseAnswer } from './lib/confirm'
 import { probeCapabilities } from './lib/capabilities'
-import { env } from './config'
+import { env, PUSH_TO_TALK } from './config'
+import { startRecording } from './lib/historique'
+import { startAgendaCapture } from './lib/agenda'
 
 /**
  * The conversation.
@@ -138,6 +140,12 @@ export default function App() {
   const booting = useRef(false)
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const voicePoll = useRef<ReturnType<typeof setInterval> | null>(null)
+  /** Push-to-talk: the MICRO button or Space is physically down. */
+  const pttHeld = useRef(false)
+  /** Held, or released but the last words are still being transcribed. The
+   *  voice loop only listens while this is true. */
+  const pttActive = useRef(false)
+  const pttGuard = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // -- helpers --------------------------------------------------------------
 
@@ -199,6 +207,12 @@ export default function App() {
   /** Open the mic and wait. `window` is how long before he gives up. */
   const listen = (window: number) => {
     clearIdle()
+    // Push-to-talk: the microphone is closed between presses, so there is no
+    // follow-up window to keep open. The next turn starts with the next press.
+    if (PUSH_TO_TALK) {
+      goDormant()
+      return
+    }
     const s = store.getState()
     s.setCaption('')
     s.setPhase('listening')
@@ -288,7 +302,7 @@ export default function App() {
       sfx.play('error')
       store
         .getState()
-        .setError(err instanceof Error ? err.message : 'Something went wrong.')
+        .setError(err instanceof Error ? err.message : 'Une erreur est survenue.')
     } finally {
       if (!stale()) {
         speaker.current = null
@@ -307,6 +321,8 @@ export default function App() {
 
   /** What the voice loop should do with what it hears, derived from phase. */
   const mode = (): VoiceMode => {
+    // Push-to-talk: deaf to everything unless the button is held.
+    if (PUSH_TO_TALK && !pttActive.current) return 'deaf'
     switch (store.getState().phase) {
       case 'offline':
       case 'boot':
@@ -364,6 +380,11 @@ export default function App() {
 
     listen(AWAIT_SPEECH_MS)
   }
+
+  // Refreshed on every render so the listener added once at mount never calls
+  // a stale `respond`.
+  const demandeRef = useRef<(said: string) => void>(() => {})
+  demandeRef.current = (said) => void respond(said)
 
   /** Enter in the text bar: run the typed line exactly like a spoken one,
    *  then close it. Empty text just closes the bar — an accidental Enter
@@ -460,6 +481,56 @@ export default function App() {
     store.getState().setError(message)
   }
 
+  // -- push-to-talk ---------------------------------------------------------
+
+  /** A held button that never reports being released must not leave the
+   *  microphone open for ever. */
+  const PTT_MAX_MS = 60_000
+
+  /** MICRO or Space goes down: open the microphone and start a turn. */
+  const pttPress = async () => {
+    if (!PUSH_TO_TALK || pttHeld.current) return
+    const phase = store.getState().phase
+    if (phase === 'offline') {
+      void powerOn() // the first press is also the click the browser needs
+      return
+    }
+    if (phase === 'boot') return
+
+    pttHeld.current = true
+    pttActive.current = true
+    clearIdle()
+    const s = store.getState()
+    s.setError(null)
+    // Pressing while he talks is speaking over him: he stops, as before.
+    onSpeechStart()
+    if (!confirmWait.current) s.setCaption('')
+    s.setPhase('listening')
+    sfx.play('listen')
+
+    if (pttGuard.current) clearTimeout(pttGuard.current)
+    pttGuard.current = setTimeout(() => void pttRelease(), PTT_MAX_MS)
+
+    await voice.current?.open()
+  }
+
+  /** MICRO or Space comes up: close the microphone and send what was said. */
+  const pttRelease = async () => {
+    if (!pttHeld.current) return
+    pttHeld.current = false
+    if (pttGuard.current) clearTimeout(pttGuard.current)
+    pttGuard.current = null
+    try {
+      // Resolves after the last words have been transcribed and handed to
+      // onUtterance, which starts the turn (phase -> thinking) synchronously.
+      await voice.current?.close()
+    } finally {
+      pttActive.current = false
+    }
+    // Nothing was said: back to rest with the microphone closed.
+    if (store.getState().phase === 'listening' && !confirmWait.current) goDormant()
+  }
+
   // -- power on -------------------------------------------------------------
 
   const powerOn = async () => {
@@ -484,8 +555,8 @@ export default function App() {
         .getState()
         .setError(
           err instanceof Error
-            ? `Power-up failed: ${err.message}`
-            : 'Power-up failed. Click to try again.',
+            ? `Le démarrage a échoué : ${err.message}`
+            : 'Le démarrage a échoué. Cliquez pour réessayer.',
         )
     }
   }
@@ -539,7 +610,9 @@ export default function App() {
             req.level === 'N3'
               ? `Action critique : ${req.action}. Tu confirmes ?`
               : `${req.action}. Je peux ? Dis oui, non, ou toujours.`
-          store.getState().setCaption(question)
+          store.getState().setCaption(
+            PUSH_TO_TALK ? `${question} (maintenez MICRO pour répondre)` : question,
+          )
           const spk = speaker.current ?? createSpeaker()
           speaker.current = spk
           spk.say(question)
@@ -629,18 +702,18 @@ export default function App() {
     // on screen still shows it. Better to say so than to let him quietly forget.
     watchConnection((state) => {
       if (state === 'lost') {
-        store.getState().setError('Bridge connection lost — reconnecting.')
+        store.getState().setError('Connexion au pont perdue — reconnexion en cours.')
       } else if (state === 'reconnected') {
         store
           .getState()
-          .setError('Bridge reconnected. The previous conversation was not kept.')
+          .setError('Pont reconnecté. La conversation précédente n’a pas été conservée.')
       }
     })
     const warming = warm().catch((err: Error) => s.setError(err.message))
 
     if (!usingBridge && !env.anthropicKey) {
       s.setError(
-        'No Anthropic API key — copy .env.example to .env.local and set VITE_ANTHROPIC_API_KEY.',
+        'Aucune clé API Anthropic — copiez .env.example vers .env.local et renseignez VITE_ANTHROPIC_API_KEY.',
       )
     }
 
@@ -697,7 +770,7 @@ export default function App() {
       onPartial,
       onUtterance,
       onError: onVoiceError,
-    })
+    }, { pushToTalk: PUSH_TO_TALK })
 
     store.getState().setPhase('dormant')
   }
@@ -729,7 +802,8 @@ export default function App() {
     // In unattended mode the microphone belongs to the voice loop from the
     // first second; a clap detector fighting it for the stream is how you get
     // an assistant that hears half of what you say.
-    if (AUTO || phase !== 'offline') return
+    // Push-to-talk means the microphone stays shut until a press: no clap listener.
+    if (AUTO || phase !== 'offline' || PUSH_TO_TALK) return
     let live: { stop: () => void } | null = null
     let gone = false
     void listenForClap(() => {
@@ -808,11 +882,18 @@ export default function App() {
                 .getState()
                 .setError(
                   err?.name === 'NotAllowedError'
-                    ? 'Camera access denied — gesture control is unavailable.'
-                    : `Gesture control failed to start: ${err?.message ?? err}`,
+                    ? 'Accès à la caméra refusé — le contrôle par gestes est indisponible.'
+                    : `Le contrôle par gestes n’a pas démarré : ${err?.message ?? err}`,
                 )
             })
         }
+        return
+      }
+
+      // F hides the permanent panels (FOCUS). Bare key only, like G and V.
+      if (e.key === 'f' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        store.getState().toggleFocus()
         return
       }
 
@@ -842,7 +923,10 @@ export default function App() {
       // no key for at all.
       if (e.key === 'Escape') {
         e.preventDefault()
-        if (store.getState().phase !== 'offline') goDormant()
+        if (store.getState().phase !== 'offline') {
+          goDormant()
+          void pttRelease()
+        }
         return
       }
 
@@ -850,6 +934,11 @@ export default function App() {
       // a missed wake word doesn't cost a take.
       if (e.code !== 'Space' || e.repeat) return
       e.preventDefault()
+
+      if (PUSH_TO_TALK) {
+        void pttPress()
+        return
+      }
 
       const phase = store.getState().phase
       if (phase === 'offline') {
@@ -869,9 +958,49 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
 
+    // Push-to-talk release paths. Every way the button can stop being held must
+    // close the microphone: key up, window blur, tab hidden, and the MICRO
+    // button's own events (sent by the Dock).
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!PUSH_TO_TALK || e.code !== 'Space') return
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      e.preventDefault()
+      void pttRelease()
+    }
+    const onAway = () => void pttRelease()
+    const onVisibility = () => {
+      if (document.hidden) void pttRelease()
+    }
+    const onPtt = (ev: Event) => {
+      if ((ev as CustomEvent).detail === 'down') void pttPress()
+      else void pttRelease()
+    }
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onAway)
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('jarvis:ptt', onPtt)
+
+    // The dashboard asks JARVIS something through this event instead of
+    // reaching into App: same path as a line typed in the text bar.
+    const onDemande = (ev: Event) => {
+      const said = String((ev as CustomEvent).detail ?? '').trim()
+      const phase = store.getState().phase
+      if (!said || phase === 'offline' || phase === 'boot') return
+      demandeRef.current(said)
+    }
+    window.addEventListener('jarvis:demande', onDemande)
+    startRecording()
+    startAgendaCapture()
+
     return () => {
       cancelAnimationFrame(raf)
       window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onAway)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('jarvis:ptt', onPtt)
+      window.removeEventListener('jarvis:demande', onDemande)
       clearIdle()
       if (voicePoll.current) clearInterval(voicePoll.current)
       voice.current?.stop()
@@ -895,7 +1024,7 @@ export default function App() {
             autoFocus
             type="text"
             value={textValue}
-            placeholder="Type your request, sir…"
+            placeholder="Tapez votre demande…"
             onChange={(e) => setTextValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {

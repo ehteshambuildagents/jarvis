@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import { PUSH_TO_TALK } from '../config'
 import { useStore } from '../store'
 
 /**
@@ -12,16 +13,16 @@ import { useStore } from '../store'
  * Each line is phrased the way you'd actually say it, not as a feature name.
  */
 const EXAMPLES = [
-  'what happened in AI this week',
-  'generate an image of the Mark Seven suit',
-  'take a screenshot of my phone',
-  "what's on my calendar tomorrow",
-  'search for the best coffee near me',
-  'read me the top story on Hacker News',
-  'open my GitHub notifications',
-  "summarise what's in my inbox",
-  'find me a loading animation',
-  "what's the weather looking like",
+  'que s’est-il passé en IA cette semaine',
+  'génère une image de l’armure Mark Sept',
+  'fais une capture d’écran de mon téléphone',
+  "qu'est-ce que j'ai à mon agenda demain",
+  'cherche le meilleur café près de chez moi',
+  'lis-moi l’article du jour sur Hacker News',
+  'ouvre mes notifications GitHub',
+  "résume ce qu'il y a dans ma boîte mail",
+  'trouve-moi une animation de chargement',
+  "quel temps fait-il",
 ]
 
 const ROTATE_MS = 4200
@@ -42,7 +43,7 @@ export function Suggestions() {
 
   return (
     <div className="suggest">
-      <span className="suggest-lead">try</span>
+      <span className="suggest-lead">essayez</span>
       <AnimatePresence mode="wait">
         <motion.span
           key={i}
@@ -52,7 +53,7 @@ export function Suggestions() {
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.35 }}
         >
-          “hey jarvis, {EXAMPLES[i]}”
+          {PUSH_TO_TALK ? `maintenez MICRO : « ${EXAMPLES[i]} »` : `« hey jarvis, ${EXAMPLES[i]} »`}
         </motion.span>
       </AnimatePresence>
     </div>

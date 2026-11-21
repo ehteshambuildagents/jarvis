@@ -1,5 +1,5 @@
 import { BRIDGE_HTTP_URL } from '../config'
-import { getMic } from './audio'
+import { getMic, releaseMic, setMicEnabled, startAnalyser } from './audio'
 import { speakingNow, speakingSince } from './tts'
 import { startVad, type Vad } from './vad'
 import { caps } from './capabilities'
@@ -55,7 +55,21 @@ export type Voice = {
   stop: () => void
   /** True while a recogniser is actually running. */
   live: () => boolean
+  /** Push-to-talk: open the microphone and resolve once it is capturing.
+   *  A no-op when push-to-talk is off. */
+  open: () => Promise<void>
+  /** Push-to-talk: close the microphone, wait for the last words to be
+   *  transcribed and hand them to `onUtterance`, then resolve. A no-op when
+   *  push-to-talk is off. */
+  close: () => Promise<void>
 }
+
+export type VoiceOptions = {
+  /** The microphone is closed unless open() has been called. */
+  pushToTalk?: boolean
+}
+
+const noop = async () => {}
 
 // ---------------------------------------------------------------------------
 // Endpointing
@@ -192,6 +206,8 @@ type Assembler = {
 function makeAssembler(h: {
   emit: (text: string) => void
   partial: (text: string) => void
+  /** Push-to-talk: never decide a turn is over; only flush() sends. */
+  manual?: boolean
 }): Assembler {
   let held = ''
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -220,6 +236,9 @@ function makeAssembler(h: {
       h.partial(held)
       diag.holding = held
       clear()
+
+      // Held button: the speaker decides when the thought ends, by letting go.
+      if (h.manual) return
 
       // Already talking again. Decide nothing now — the next transcript is
       // part of this same sentence and will bring more of it.
@@ -386,24 +405,36 @@ if (typeof window !== 'undefined') {
  * The microphone is opened once here so a denied permission is reported loudly
  * rather than surfacing later as an unexplained deafness, whichever engine runs.
  */
-export async function startVoice(h: VoiceHandlers): Promise<Voice> {
+export async function startVoice(h: VoiceHandlers, opts: VoiceOptions = {}): Promise<Voice> {
+  const ptt = !!opts.pushToTalk
   try {
     await getMic()
   } catch (err) {
     diag.lastError = 'mic'
     h.onError(
       err instanceof DOMException && err.name === 'NotAllowedError'
-        ? 'Microphone access denied — voice input is unavailable.'
-        : 'No microphone available.',
+        ? 'Accès au micro refusé — la saisie vocale est indisponible.'
+        : 'Aucun micro disponible.',
     )
-    return { stop: () => {}, live: () => false }
+    return { stop: () => {}, live: () => false, open: noop, close: noop }
   }
   diag.engine = caps().stt ? 'elevenlabs' : 'browser'
-  return caps().stt ? startElevenVoice(h) : startBrowserVoice(h)
+  if (caps().stt) {
+    const v = await startElevenVoice(h, ptt)
+    // The detector keeps its own reference to the stream, so it is muted rather
+    // than released: silence in, nothing out.
+    if (ptt) setMicEnabled(false)
+    return v
+  }
+  const v = startBrowserVoice(h, ptt)
+  // The permission was only being checked. The browser recogniser opens its own
+  // capture when asked, so the shared stream is let go of right away.
+  if (ptt) releaseMic()
+  return v
 }
 
 /** VAD + ElevenLabs Scribe. */
-async function startElevenVoice(h: VoiceHandlers): Promise<Voice> {
+async function startElevenVoice(h: VoiceHandlers, ptt: boolean): Promise<Voice> {
   let lastWake = 0
   let vad: Vad | null = null
 
@@ -435,6 +466,7 @@ async function startElevenVoice(h: VoiceHandlers): Promise<Voice> {
       h.onUtterance(text)
     },
     partial: (text) => h.onPartial(text),
+    manual: ptt,
   })
 
   /**
@@ -582,6 +614,28 @@ async function startElevenVoice(h: VoiceHandlers): Promise<Voice> {
       diag.running = false
     },
     live: () => vad?.live() ?? false,
+    open: async () => {
+      if (!ptt) return
+      assemble.cancel()
+      setMicEnabled(true)
+    },
+    close: async () => {
+      if (!ptt) return
+      const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+      // The tail of the last word, then silence: the detector closes the segment
+      // by itself once it hears nothing, and the queue drains to the transcriber.
+      await sleep(300)
+      setMicEnabled(false)
+      const t0 = Date.now()
+      while (
+        (vad?.meter().speaking || pendingAudio.length > 0 || draining) &&
+        Date.now() - t0 < 6000
+      ) {
+        await sleep(80)
+      }
+      // Letting go is the end of the thought: do not wait for a pause.
+      assemble.flush()
+    },
   }
 }
 
@@ -599,13 +653,20 @@ async function startElevenVoice(h: VoiceHandlers): Promise<Voice> {
  * between "the wake word stopped working halfway through the lesson" and an
  * assistant that keeps listening.
  */
-function startBrowserVoice(h: VoiceHandlers): Voice {
+function startBrowserVoice(h: VoiceHandlers, ptt: boolean): Voice {
   const Ctor =
     (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
   if (!Ctor) {
-    h.onError('This browser has no speech recognition — use Chrome or Edge, or add an ElevenLabs key.')
-    return { stop: () => {}, live: () => false }
+    h.onError('Ce navigateur n’a pas de reconnaissance vocale — utilisez Chrome ou Edge, ou ajoutez une clé ElevenLabs.')
+    return { stop: () => {}, live: () => false, open: noop, close: noop }
   }
+
+  // Push-to-talk: the recogniser only exists between open() and close().
+  // Otherwise it runs for the life of the page, as before.
+  let wantOpen = !ptt
+  let openWaiters: Array<() => void> = []
+  let closeWaiters: Array<() => void> = []
+  let closeGuard: ReturnType<typeof setTimeout> | null = null
 
   let stopped = false
   let running = false
@@ -627,6 +688,7 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
       h.onUtterance(text)
     },
     partial: (text) => h.onPartial(text),
+    manual: ptt,
   })
 
   const touch = () => {
@@ -678,6 +740,8 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
 
   const bumpSilence = () => {
     clearSilence()
+    // Held button: a pause is not the end, only letting go is.
+    if (ptt) return
     // Endpoint on a short quiet gap; the ElevenLabs path tunes this more
     // finely, but a fixed window is plenty for the fallback.
     silenceTimer = setTimeout(emit, 900)
@@ -755,8 +819,25 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     bumpSilence()
   }
 
+  const releaseOpenWaiters = () => {
+    const w = openWaiters
+    openWaiters = []
+    for (const f of w) f()
+  }
+
+  /** The recogniser has finished after close(): send what it heard, now. */
+  const finalise = () => {
+    if (closeGuard) clearTimeout(closeGuard)
+    closeGuard = null
+    emit()
+    assemble.flush()
+    const w = closeWaiters
+    closeWaiters = []
+    for (const f of w) f()
+  }
+
   const spin = () => {
-    if (stopped || running) return
+    if (stopped || running || !wantOpen) return
     rec = new Ctor()
     rec.continuous = true
     rec.interimResults = true
@@ -767,13 +848,14 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
       diag.sessions++
       touch()
     }
+    rec.onaudiostart = () => releaseOpenWaiters()
     rec.onresult = onResult
     rec.onerror = (ev: any) => {
       diag.lastError = String(ev.error ?? '')
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         stopped = true
         diag.running = false
-        h.onError('Microphone access was refused — voice input is unavailable.')
+        h.onError('Accès au micro refusé — la saisie vocale est indisponible.')
       }
     }
     rec.onend = () => {
@@ -781,7 +863,12 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
       diag.running = false
       touch()
       rec = null
-      if (!stopped) setTimeout(spin, 80)
+      releaseOpenWaiters()
+      if (ptt && !wantOpen) {
+        finalise()
+        return
+      }
+      if (!stopped && wantOpen) setTimeout(spin, 80)
     }
     try {
       rec.start()
@@ -791,12 +878,12 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
     }
   }
 
-  spin()
+  if (!ptt) spin()
 
   // The heartbeat. If nothing has been heard from the engine for a while it has
   // gone quiet on us — tear it down and build a fresh one.
   const health = setInterval(() => {
-    if (stopped) return
+    if (stopped || !wantOpen) return
     const idle = Date.now() - lastAlive
     diag.idleMs = idle
     if (idle < 15000) return
@@ -827,5 +914,52 @@ function startBrowserVoice(h: VoiceHandlers): Voice {
       }
     },
     live: () => running,
+    open: () =>
+      new Promise<void>((resolve) => {
+        if (!ptt) return resolve()
+        wantOpen = true
+        reset()
+        assemble.cancel()
+        if (running) return resolve()
+        openWaiters.push(resolve)
+        spin()
+        // Never leave a press hanging on a recogniser that is slow to wake.
+        setTimeout(releaseOpenWaiters, 1500)
+        void startAnalyser().catch(() => {}) // the orb follows the voice while held
+      }),
+    close: () =>
+      new Promise<void>((resolve) => {
+        if (!ptt) return resolve()
+        wantOpen = false
+        releaseOpenWaiters()
+        closeWaiters.push(resolve)
+        if (!rec) {
+          finalise()
+          releaseMic()
+          return
+        }
+        try {
+          rec.stop() // lets the final results arrive, then fires onend
+        } catch {
+          try {
+            rec.abort()
+          } catch {
+            /* already gone */
+          }
+        }
+        // stop() normally ends within a second; do not wait forever for it.
+        closeGuard = setTimeout(() => {
+          try {
+            rec?.abort()
+          } catch {
+            /* already gone */
+          }
+          running = false
+          diag.running = false
+          rec = null
+          finalise()
+        }, 2500)
+        releaseMic()
+      }),
   }
 }
