@@ -2,7 +2,7 @@
 """
 Ajoute le montant HT, lu sur chaque facture PDF, au CSV des factures.
 
-    python3 -I scripts/factures-ht.py ENTREE.csv DOSSIER_CLIENTS SORTIE.csv [--exclure REF ...]
+    python3 -I scripts/factures-ht.py ENTREE.csv DOSSIER_CLIENTS SORTIE.csv [--exclure REF ...] [--exclusions FICHIER]
 
 - ENTREE.csv : « Client;Type;Ref;Montant;Fichier » (Montant = TTC).
 - Chaque PDF est cherché dans DOSSIER_CLIENTS/<Client>/Facture/<Fichier>.
@@ -12,11 +12,17 @@ Ajoute le montant HT, lu sur chaque facture PDF, au CSV des factures.
   d'émission lue sur le PDF : le numéro de facture ne la porte pas toujours). Les fichiers
   d'origine ne sont jamais modifiés : on lit les PDF, on écrit un nouveau CSV.
 - --exclure REF : lignes à ne pas reprendre (doublon de facture, par exemple).
+- --exclusions FICHIER : même chose, une référence par ligne (« # » = commentaire).
+- Écriture sûre : SORTIE.csv est écrit à côté puis renommé (JARVIS ne lit jamais un fichier à
+  moitié écrit), l'ancienne version reste dans SORTIE.csv.precedent, et un rapport lisible est
+  écrit dans SORTIE.csv.rapport.txt. En cas d'échec avant l'écriture, SORTIE.csv n'est pas touché.
 
 Lecture des PDF : scripts/pdf-texte.swift (PDFKit, intégré à macOS).
 """
 import csv
+import datetime
 import glob
+import shutil
 import os
 import re
 import subprocess
@@ -94,7 +100,17 @@ def main(argv):
     args = []
     i = 0
     while i < len(argv):
-        if argv[i] == "--exclure":
+        if argv[i] == "--exclusions":
+            i += 1
+            if i >= len(argv):
+                sys.exit("--exclusions demande un fichier")
+            with open(argv[i], encoding="utf-8") as fx:
+                for ligne in fx:
+                    ref = ligne.split("#", 1)[0].strip()
+                    if ref:
+                        exclus.add(ref)
+            i += 1
+        elif argv[i] == "--exclure":
             i += 1
             while i < len(argv) and not argv[i].startswith("--"):
                 exclus.add(argv[i])
@@ -106,9 +122,14 @@ def main(argv):
         sys.exit(__doc__)
     entree, dossier, sortie = args
 
-    with open(entree, encoding="utf-8", newline="") as f:
-        lignes = list(csv.reader(f, delimiter=";"))
-    entete, lignes = lignes[0], lignes[1:]
+    try:
+        with open(entree, encoding="utf-8", newline="") as f:
+            lignes = list(csv.reader(f, delimiter=";"))
+        entete, lignes = lignes[0], lignes[1:]
+        if not lignes or len(entete) < 5:
+            raise ValueError("en-tête ou lignes manquantes")
+    except (OSError, ValueError, IndexError) as e:
+        sys.exit(f"CSV d'entrée illisible ({entree}) : {e}. Rien n'a été écrit.")
 
     chemins = {}
     for l in lignes:
@@ -164,15 +185,23 @@ def main(argv):
                 ht = date = ""
         out.append([*l[:5], ht, date])
 
-    with open(sortie, "w", encoding="utf-8", newline="") as f:
+    tmp = sortie + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter=";", lineterminator="\n")
         w.writerow([*entete[:5], "MontantHT", "Date"])
         w.writerows(out)
+    if os.path.exists(sortie):
+        shutil.copy2(sortie, sortie + ".precedent")
+    os.replace(tmp, sortie)
 
-    print(f"{len(out)} lignes écrites dans {sortie}")
-    print(f"HT lu : {sum(1 for o in out if o[5])} / {len(out)} ; date lue : {sum(1 for o in out if o[6])} / {len(out)}")
-    for pb in problemes:
-        print("  ! " + pb)
+    resume = [
+        f"{len(out)} lignes écrites dans {sortie}",
+        f"HT lu : {sum(1 for o in out if o[5])} / {len(out)} ; date lue : {sum(1 for o in out if o[6])} / {len(out)}",
+        *["  ! " + pb for pb in problemes],
+    ]
+    with open(sortie + ".rapport.txt", "w", encoding="utf-8") as f:
+        f.write(f"Rapport du {datetime.datetime.now():%d/%m/%Y %H:%M}\n" + "\n".join(resume) + "\n")
+    print("\n".join(resume))
 
 
 if __name__ == "__main__":
