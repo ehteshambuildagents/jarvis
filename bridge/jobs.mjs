@@ -117,19 +117,37 @@ export function extractJson(text) {
   }
 }
 
-export function normalizeAgenda(raw) {
+/** How many days ahead the "upcoming" list reaches (the first is tomorrow). */
+export const JOURS_A_VENIR = 7
+
+const parHeure = (x, y) => ((x.start ?? '') < (y.start ?? '') ? -1 : (x.start ?? '') > (y.start ?? '') ? 1 : 0)
+
+export function normalizeAgenda(raw, now = new Date()) {
+  const un = (e) => ({
+    start: hhmm(e?.start),
+    end: hhmm(e?.end),
+    allDay: e?.allDay === true || (!hhmm(e?.start) && e?.allDay !== false),
+    title: clean(e?.title, 120) || '(sans titre)',
+    location: clean(e?.location, 80) || null,
+  })
   const list = Array.isArray(raw?.events) ? raw.events : []
-  const events = list
-    .slice(0, 20)
-    .map((e) => ({
-      start: hhmm(e?.start),
-      end: hhmm(e?.end),
-      allDay: e?.allDay === true || (!hhmm(e?.start) && e?.allDay !== false),
-      title: clean(e?.title, 120) || '(sans titre)',
-      location: clean(e?.location, 80) || null,
-    }))
-    .sort((x, y) => (x.start ?? '') < (y.start ?? '') ? -1 : (x.start ?? '') > (y.start ?? '') ? 1 : 0)
-  return { events }
+  const events = list.slice(0, 20).map(un).sort(parHeure)
+
+  // Upcoming: only days after today and up to JOURS_A_VENIR from now, with a real calendar date.
+  const aujourdhui = today(now)
+  const limite = today(new Date(now.getTime() + JOURS_A_VENIR * 86_400_000))
+  const aVenir = Array.isArray(raw?.upcoming) ? raw.upcoming : []
+  const upcoming = aVenir
+    .map((e) => ({ date: String(e?.date ?? ''), ...un(e) }))
+    .filter((e) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) return false
+      const d = new Date(`${e.date}T00:00:00Z`)
+      if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== e.date) return false
+      return e.date > aujourdhui && e.date <= limite
+    })
+    .sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : parHeure(x, y)))
+    .slice(0, 30)
+  return { events, upcoming }
 }
 
 export function normalizeDevis(raw) {
@@ -208,12 +226,22 @@ const today = (d) => {
   return p // AAAA-MM-JJ
 }
 
+/** Today's events plus the next days', in one read. Exported for tests. */
+export function promptAgenda(d) {
+  const debut = today(d)
+  const fin = today(new Date(d.getTime() + JOURS_A_VENIR * 86_400_000))
+  return (
+    `Nous sommes le ${debut} (fuseau Europe/Paris). Liste mes événements Google Calendar, tous mes agendas confondus, ` +
+    `en faisant un seul appel de lecture couvrant du ${debut} 00:00 au ${fin} 23:59 (Europe/Paris), puis sépare les résultats : ` +
+    `"events" = ceux d'AUJOURD'HUI (${debut}) ; "upcoming" = ceux des jours SUIVANTS (du lendemain au ${fin}). Réponds uniquement par : ` +
+    `{"events":[{"start":"HH:MM" ou null,"end":"HH:MM" ou null,"allDay":true ou false,"title":"...","location":"..." ou null}],` +
+    `"upcoming":[{"date":"AAAA-MM-JJ","start":"HH:MM" ou null,"end":"HH:MM" ou null,"allDay":true ou false,"title":"...","location":"..." ou null}]} ` +
+    `trié par date puis par heure. S'il n'y en a aucun : {"events":[],"upcoming":[]}.`
+  )
+}
+
 const PROMPTS = {
-  agenda: (d) =>
-    `Nous sommes le ${today(d)} (fuseau Europe/Paris). Liste mes événements Google Calendar d'AUJOURD'HUI uniquement ` +
-    `(de 00:00 à 23:59, Europe/Paris), tous mes agendas confondus. Réponds uniquement par : ` +
-    `{"events":[{"start":"HH:MM" ou null,"end":"HH:MM" ou null,"allDay":true ou false,"title":"...","location":"..." ou null}]} ` +
-    `trié par heure. S'il n'y en a aucun : {"events":[]}.`,
+  agenda: (d) => promptAgenda(d),
   devis: (d) =>
     `Nous sommes le ${today(d)}. Cherche dans Gmail les messages reçus ces 14 derniers jours qui concernent une demande ` +
     `de devis, un chantier ou de la menuiserie (mots-clés : devis, chantier, menuiserie, volets, terrasse, escalier, cuisine, ` +

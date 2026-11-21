@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ACCUEIL, COMPANY_NAME, OWNER_NAME } from '../config'
+import { grouperParJour } from '../lib/agenda-jours'
 import { useJob } from '../lib/jobs'
 import { useSuivi } from '../lib/suivi'
 import { chiffres, euros, jourISO, relances, salutation, tachesTriees } from '../lib/suivi-calc'
@@ -72,6 +73,7 @@ export function Accueil() {
   const nbRelances = relances(chantiers, aujourdhui).length
   const nbTaches = tachesTriees(taches, aujourdhui).filter((t) => !t.fait).length
   const evenements = agenda.data?.events ?? []
+  const aVenir = agenda.data?.upcoming ? grouperParJour(agenda.data.upcoming, aujourdhui, 3) : null
   const titre = `${salutation(maintenant.getHours())} ${OWNER_NAME}`
 
   return (
@@ -114,6 +116,26 @@ export function Accueil() {
               ))}
             </ul>
             {evenements.length > 4 && <p className="ac-note">+ {evenements.length - 4} autre{evenements.length > 5 ? 's' : ''}</p>}
+            {aVenir && (
+              <>
+                <p className="ac-sous">À venir</p>
+                {aVenir.total === 0 && <p className="ac-note">Rien les 7 prochains jours.</p>}
+                <ul>
+                  {aVenir.groupes.flatMap((g) =>
+                    g.items.map((e, i) => (
+                      <li key={`${g.date}-${i}`}>
+                        <span className="ac-h">{g.libelle}</span>
+                        <span>
+                          {e.allDay ? '' : `${e.start} · `}
+                          {e.title}
+                        </span>
+                      </li>
+                    )),
+                  )}
+                </ul>
+                {aVenir.reste > 0 && <p className="ac-note">+ {aVenir.reste} autre{aVenir.reste > 1 ? 's' : ''}</p>}
+              </>
+            )}
           </section>
 
           <section className="ac-tuile" style={{ ['--n' as string]: 1 }}>

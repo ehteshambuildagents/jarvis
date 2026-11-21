@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   toolAllowed, extractJson, clean, normalizeAgenda, normalizeDevis, normalizeVisibilite,
-  checkSite, createJobs, facturesRoute, jobsRoute, makeAgentRunner, TTL_MS, ERROR_TTL_MS, MIN_REFRESH_MS,
+  checkSite, createJobs, facturesRoute, jobsRoute, makeAgentRunner, promptAgenda, TTL_MS, ERROR_TTL_MS, MIN_REFRESH_MS,
 } from './jobs.mjs'
 
 // ------------------------------------------------------------ tool gates
@@ -66,8 +66,8 @@ test('agenda : trié, nettoyé, borné, valeurs par défaut', () => {
   // le texte est conservé tel quel : c'est la page qui l'affiche comme texte, jamais comme HTML
   assert.ok(out.events.some((e) => e.title === '<script>alert(1)</script>'))
   assert.equal(normalizeAgenda({ events: Array(50).fill({ title: 'x' }) }).events.length, 20)
-  assert.deepEqual(normalizeAgenda(null), { events: [] })
-  assert.deepEqual(normalizeAgenda({ events: 'nope' }), { events: [] })
+  assert.deepEqual(normalizeAgenda(null), { events: [], upcoming: [] })
+  assert.deepEqual(normalizeAgenda({ events: 'nope' }), { events: [], upcoming: [] })
 })
 
 test('devis : compte, éléments bornés, dates validées', () => {
@@ -239,7 +239,7 @@ test('agent : la question n\'est envoyée qu\'une fois le connecteur connecté',
     return session
   }
   const out = await makeAgentRunner({ query, model: 'm', log: silent })('agenda')
-  assert.deepEqual(out, { events: [] })
+  assert.deepEqual(out, { events: [], upcoming: [] })
   assert.ok(sentAt >= 3, `la question est partie après ${sentAt} vérifications`)
 })
 
@@ -303,4 +303,43 @@ test('factures : sert uniquement le fichier configuré, avec Origin, borné', as
   assert.equal((await get('/suivi/factures?path=/etc/passwd')).res.body, csv)   // le chemin demandé est ignoré
   assert.equal((await get('/autre')).h, false)
   assert.equal((await facturesRoute({ path: '/x' })({ method: 'POST', url: '/suivi/factures', headers: {} }, fakeRes(), {})), false)
+})
+
+
+test('agenda : les rendez-vous à venir (J+1 à J+7), triés, bornés, dates validées', () => {
+  const now = new Date('2026-11-21T10:00:00Z') // samedi 21 novembre à Paris
+  const e = (date, start, title, extra = {}) => ({ date, start, end: null, allDay: false, title, location: null, ...extra })
+  const out = normalizeAgenda({
+    events: [],
+    upcoming: [
+      e('2026-11-28', '09:00', 'dernier jour inclus'),
+      e('2026-11-22', '14:00', 'demain après-midi'),
+      e('2026-11-22', '08:30', 'demain matin', { location: 'La Londe' }),
+      e('2026-11-29', '10:00', 'trop loin'),
+      e('2026-11-21', '16:00', 'aujourd\'hui : déjà dans events'),
+      e('2026-11-20', '16:00', 'hier'),
+      e('n\'importe quoi', '10:00', 'date illisible'),
+      e('2026-13-40', '10:00', 'date impossible'),
+      e('2026-11-24', null, 'journée', { allDay: true }),
+      e('2026-11-23', '9:05', '<b>gras</b>\ntitre'),
+    ],
+  }, now)
+  assert.deepEqual(out.upcoming.map((x) => `${x.date} ${x.start ?? '—'} ${x.title}`), [
+    '2026-11-22 08:30 demain matin',
+    '2026-11-22 14:00 demain après-midi',
+    '2026-11-23 09:05 <b>gras</b> titre',
+    '2026-11-24 — journée',
+    '2026-11-28 09:00 dernier jour inclus',
+  ])
+  assert.equal(out.upcoming[0].location, 'La Londe')
+  assert.equal(out.upcoming[3].allDay, true)
+  const beaucoup = Array.from({ length: 80 }, (_, i) => e('2026-11-25', '10:00', 'x' + i))
+  assert.equal(normalizeAgenda({ events: [], upcoming: beaucoup }, now).upcoming.length, 30)
+  assert.deepEqual(normalizeAgenda({ events: [], upcoming: 'nope' }, now).upcoming, [])
+})
+
+test('agenda : la question demande aussi les 7 jours suivants, en un seul appel', () => {
+  // le texte exact du prompt n'est pas figé, mais il doit contenir la période à venir et le format
+  const q = promptAgenda(new Date('2026-11-21T10:00:00Z'))
+  assert.match(q, /2026-11-21/); assert.match(q, /2026-11-28/); assert.match(q, /"upcoming"/); assert.match(q, /un seul appel/i)
 })

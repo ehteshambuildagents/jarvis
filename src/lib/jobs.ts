@@ -14,6 +14,8 @@ import { chargerFacturesDuPont } from './suivi'
 
 export type Agenda = {
   events: { start: string | null; end: string | null; allDay: boolean; title: string; location: string | null }[]
+  /** The next seven days, tomorrow first. Absent in data stored before this existed. */
+  upcoming?: { date: string; start: string | null; end: string | null; allDay: boolean; title: string; location: string | null }[]
 }
 export type Devis = { count: number; items: { from: string; subject: string; date: string | null }[] }
 export type Visibilite =

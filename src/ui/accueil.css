@@ -59,6 +59,7 @@
 .ac-h { flex: none; min-width: 44px; font-family: 'JetBrains Mono', monospace; font-size: 12px; opacity: 0.85; }
 .ac-h.alerte { color: #ffb347; opacity: 1; }
 .ac-grand { margin: 0 0 4px; font-family: 'JetBrains Mono', monospace; font-weight: 300; font-size: clamp(20px, 2.4vw, 30px); letter-spacing: 0; text-shadow: 0 0 18px color-mix(in srgb, var(--interface, #00e5ff) 40%, transparent); }
+.ac-sous { margin: 14px 0 8px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--interface, #00e5ff) 20%, transparent); font-size: 9px; font-weight: 600; letter-spacing: 0.32em; text-transform: uppercase; opacity: 0.6; }
 .ac-note { margin: 0 0 8px; font-size: 11px; opacity: 0.6; line-height: 1.4; }
 .ac-pt { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 10px; background: #46e39a; box-shadow: 0 0 12px #46e39a; }
 .ac-pt.ko { background: #ff6b6b; box-shadow: 0 0 12px #ff6b6b; }

@@ -67,6 +67,10 @@ select.pn-input { cursor: pointer; }
 .ag-time { font-family: 'JetBrains Mono', monospace; font-size: 10px; opacity: 0.75; padding-top: 2px; white-space: nowrap; }
 .ag-title { line-height: 1.35; overflow-wrap: anywhere; }
 .ag-loc { grid-column: 2; font-size: 10px; opacity: 0.55; }
+.ag-jour { margin: 0 0 6px; font-size: 9px; font-weight: 600; letter-spacing: 0.28em; text-transform: uppercase; opacity: 0.55; }
+.ag-jour.ag-avenir { margin-top: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); }
+.ag-groupe { margin-bottom: 8px; }
+.ag-jour-nom { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.08em; color: var(--accent); opacity: 0.9; }
 
 /* Figures */
 .kpi-grille { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; width: 100%; }
