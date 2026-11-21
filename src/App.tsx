@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Scene } from './scene/Scene'
 import { Hud } from './ui/Hud'
 import { Boot } from './ui/Boot'
+import { Accueil } from './ui/Accueil'
 import { Ignition } from './ui/Ignition'
 import { Diagnostics } from './ui/Diagnostics'
 import { useStore } from './store'
@@ -35,7 +36,7 @@ import { parseAnswer } from './lib/confirm'
 import { probeCapabilities } from './lib/capabilities'
 import { env, PUSH_TO_TALK } from './config'
 import { startRecording } from './lib/historique'
-import { startAgendaCapture } from './lib/agenda'
+import { startJobs } from './lib/jobs'
 import { registerActions } from './lib/actions'
 
 /**
@@ -561,6 +562,9 @@ export default function App() {
     // twice, arming two voice loops and two download polls.
     if (booting.current) return
     booting.current = true
+    // The dashboard's data (agenda, mail, Google, site) loads while the screen boots.
+    // Not at page load: opening the page must not ask Claude anything by itself.
+    startJobs()
 
     try {
       await ignite()
@@ -861,7 +865,7 @@ export default function App() {
 
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
 
       // Left ⌘ (the key left of the space bar) talks too: hold it, let go to
       // cut. ⌘ is mostly a shortcut modifier, so the microphone only opens if it
@@ -1012,7 +1016,7 @@ export default function App() {
       // focus moved into a field while Space was down, the release still counts.
       // Only the preventDefault is skipped for form fields, so typing is untouched.
       const tag = (e.target as HTMLElement)?.tagName
-      if (tag !== 'INPUT' && tag !== 'TEXTAREA') e.preventDefault()
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') e.preventDefault()
       void pttRelease()
     }
     const onAway = () => {
@@ -1047,7 +1051,6 @@ export default function App() {
       space: () => startTurnFromKey(),
     })
     startRecording()
-    startAgendaCapture()
 
     return () => {
       cancelAnimationFrame(raf)
@@ -1071,6 +1074,7 @@ export default function App() {
       <Scene />
       <Hud />
       <Boot />
+      <Accueil />
       <Diagnostics />
       <Ignition onStart={() => void powerOn()} />
       {textBarOpen && (

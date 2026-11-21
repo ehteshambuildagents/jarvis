@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '../store'
+import { Carte } from './Carte'
+import { CarteAgenda } from './PanneauAgenda'
+import { CarteChiffres } from './SuiviChiffres'
+import { CarteChantiers, CarteRelances, CarteTaches } from './SuiviListes'
+import './suivi.css'
 import { effacerHistorique, groupSeances, useHistorique } from '../lib/historique'
-import { attendreAgenda, useAgenda } from '../lib/agenda'
-import { dayKey } from '../lib/agenda-reponse'
-import { demander } from '../lib/actions'
 
 /**
- * The permanent panels: clock, linked systems and today's agenda on the left,
- * the galaxy and the latest séances on the right. Always on screen — nothing
- * here depends on pressing a button. FOCUS (key F) hides them all at once.
+ * The permanent panels. Left: clock, today's agenda (Google Calendar, read by the
+ * bridge), linked systems. Right: the business follow-up (turnover, site, quote
+ * requests, Google visibility), to-dos, follow-ups, jobs and quotes, then the
+ * latest séances. Always on screen; FOCUS (key F) hides them all.
  *
  * Nothing is invented. The clock reads the machine, the systems are what the
- * bridge reported, the séances and the galaxy come from the local history, and
- * the agenda is JARVIS's own last answer to "what is on my agenda today".
+ * bridge reported, the agenda and the three online figures come from the bridge's
+ * read-only jobs, and the quotes, jobs and to-dos are what you typed (kept in this
+ * browser only).
  */
-
-const DEMANDE_AGENDA = "Qu'est-ce que j'ai à mon agenda aujourd'hui ?"
 
 const jour = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
 const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -43,18 +45,6 @@ function Horloge() {
   )
 }
 
-function Carte({ titre, children, className = '' }: { titre: string; children: React.ReactNode; className?: string }) {
-  return (
-    <section className={`pn-card ${className}`}>
-      <h3>
-        <span className="tick" />
-        {titre}
-      </h3>
-      {children}
-    </section>
-  )
-}
-
 /** Most chips shown before the rest collapse into "+N". */
 const MAX_PASTILLES = 8
 
@@ -77,38 +67,6 @@ function CarteSystemes() {
           </li>
         )}
       </ul>
-    </Carte>
-  )
-}
-
-function CarteAgenda() {
-  const phase = useStore((s) => s.phase)
-  const agenda = useAgenda()
-  const peutDemander = phase !== 'offline' && phase !== 'boot'
-  const aujourdhui = agenda ? agenda.day === dayKey(Date.now()) : false
-
-  const actualiser = () => {
-    attendreAgenda()
-    demander(DEMANDE_AGENDA)
-  }
-
-  return (
-    <Carte titre="Agenda du jour">
-      {agenda ? (
-        <>
-          <p className="pn-meta">
-            {aujourdhui
-              ? `Mis à jour à ${hm.format(agenda.at)}`
-              : `Ancien — ${jourCourt.format(agenda.at)} à ${hm.format(agenda.at)}`}
-          </p>
-          <p className={`pn-text${aujourdhui ? '' : ' old'}`}>{agenda.text}</p>
-        </>
-      ) : (
-        <p className="pn-note">Pas encore chargé. Jarvis lit votre agenda quand vous le lui demandez.</p>
-      )}
-      <button type="button" className="pn-btn" onClick={actualiser} disabled={!peutDemander}>
-        {agenda ? 'ACTUALISER' : 'DEMANDER À JARVIS'}
-      </button>
     </Carte>
   )
 }
@@ -176,6 +134,10 @@ export function Panneaux() {
         {ui.chrome.systems && <CarteSystemes />}
       </div>
       <div className="pn-col pn-right">
+        <CarteChiffres />
+        <CarteTaches />
+        <CarteRelances />
+        <CarteChantiers />
         <CarteSeances />
       </div>
     </>

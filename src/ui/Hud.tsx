@@ -9,7 +9,7 @@ import { GestureGuide } from './GestureGuide'
 import { Micro } from './Micro'
 import { Panneaux } from './Panneaux'
 import { Galaxie } from './Galaxie'
-import { PUSH_TO_TALK } from '../config'
+import { IDEA_BOX_URL, PUSH_TO_TALK } from '../config'
 
 const statusText: Record<Phase, string> = {
   offline: 'HORS LIGNE',
@@ -222,6 +222,14 @@ export function Hud() {
           </span>
         </div>
       </header>
+
+      {/* Opens the idea box in a new tab. A plain link: nothing is read from it and
+          nothing in it can be run by JARVIS. */}
+      <a className="idea-btn" href={IDEA_BOX_URL} target="_blank" rel="noopener noreferrer" title="Ouvrir la boîte à idées dans un nouvel onglet">
+        <span className="idea-pt" />
+        BOÎTE À IDÉES
+        <span aria-hidden="true">↗</span>
+      </a>
 
       <AnimatePresence>
         {activeTool && ui.chrome.toolBadge && (

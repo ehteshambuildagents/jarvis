@@ -21,6 +21,7 @@ import { displayServer } from './panels.mjs'
 import { uiServer } from './ui.mjs'
 import { chromeAvailable, chromeServer } from './chrome.mjs'
 import { visionServer } from './vision.mjs'
+import { checkSite, createJobs, jobsRoute, makeAgentRunner } from './jobs.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { readFileSync, realpathSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -122,6 +123,21 @@ const MODEL = process.env.JARVIS_MODEL ?? 'claude-opus-5'
  * dead air shows.
  */
 const EFFORT = process.env.JARVIS_EFFORT ?? 'high'
+
+/**
+ * The dashboard's background jobs (agenda, quote requests, Google visibility,
+ * site health) read through the user's connectors in read-only sessions of their
+ * own — see jobs.mjs. They are plain extractions, so they use a lighter model
+ * than the conversation; JARVIS_JOB_MODEL overrides it, and a model the account
+ * refuses falls back to MODEL.
+ */
+const JOB_MODEL = process.env.JARVIS_JOB_MODEL ?? 'claude-haiku-5-5'
+const SITE_URL = process.env.JARVIS_SITE_URL ?? 'https://lavieenbois83.com'
+const jobs = createJobs({
+  runAgent: makeAgentRunner({ query, model: JOB_MODEL, fallbackModel: MODEL }),
+  checkSiteImpl: () => checkSite(SITE_URL),
+})
+const handleJobs = jobsRoute(jobs)
 
 /**
  * Both spellings of every renamed built-in are listed on purpose. The SDK
@@ -777,6 +793,8 @@ const handleRequest = async (req, res) => {
     res.writeHead(204, cors)
     return res.end()
   }
+
+  if (await handleJobs(req, res, cors)) return
 
   if (req.method === 'GET' && req.url === '/health') {
     // The browser reads this once at boot to decide which voice engine to use.

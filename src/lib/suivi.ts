@@ -1,0 +1,122 @@
+/**
+ * "Suivi — La vie en bois": the quotes/jobs list and the to-do list, kept in
+ * this browser (localStorage, key `jarvis.suivi.v1`). Nothing is sent anywhere.
+ * The Export button in the panel writes a JSON copy, because browser storage is
+ * not a backup.
+ */
+import { useSyncExternalStore } from 'react'
+import {
+  jourISO, lireChantiers, lireMontant, lireTaches, nettoyer,
+  type Chantier, type Statut, type Tache,
+} from './suivi-calc'
+
+const KEY = 'jarvis.suivi.v1'
+const MAX_CHANTIERS = 500
+const MAX_TACHES = 200
+
+export type Suivi = { chantiers: Chantier[]; taches: Tache[] }
+
+const vide = (): Suivi => ({ chantiers: [], taches: [] })
+
+function load(): Suivi {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (!raw) return vide()
+    const d = JSON.parse(raw)
+    return { chantiers: lireChantiers(d?.chantiers), taches: lireTaches(d?.taches) }
+  } catch {
+    return vide() // storage blocked or damaged: start empty rather than break the screen
+  }
+}
+
+let state: Suivi = load()
+const listeners = new Set<() => void>()
+
+function commit(next: Suivi) {
+  state = next
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state))
+  } catch {
+    /* quota or private mode: kept for this page only */
+  }
+  for (const l of listeners) l()
+}
+
+export function useSuivi(): Suivi {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb)
+      return () => listeners.delete(cb)
+    },
+    () => state,
+  )
+}
+
+const newId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `id${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+
+const aujourdhui = () => jourISO(new Date())
+
+// ------------------------------------------------------------- chantiers
+
+export function ajouterChantier(f: { client: string; objet: string; montant: string; statut: Statut }): boolean {
+  const client = nettoyer(f.client, 60)
+  if (!client || state.chantiers.length >= MAX_CHANTIERS) return false
+  commit({
+    ...state,
+    chantiers: [
+      ...state.chantiers,
+      { id: newId(), client, objet: nettoyer(f.objet, 80), statut: f.statut, montant: lireMontant(f.montant), date: aujourdhui() },
+    ],
+  })
+  return true
+}
+
+/** A status change restarts the clock: the "date" is the day it happened. */
+export function changerStatut(id: string, statut: Statut) {
+  commit({
+    ...state,
+    chantiers: state.chantiers.map((c) => {
+      if (c.id !== id || c.statut === statut) return c
+      const { relanceLe: _ancienne, ...reste } = c
+      void _ancienne
+      return { ...reste, statut, date: aujourdhui() }
+    }),
+  })
+}
+
+export function relancer(id: string) {
+  commit({ ...state, chantiers: state.chantiers.map((c) => (c.id === id ? { ...c, relanceLe: aujourdhui() } : c)) })
+}
+
+export function supprimerChantier(id: string) {
+  commit({ ...state, chantiers: state.chantiers.filter((c) => c.id !== id) })
+}
+
+// ---------------------------------------------------------------- tâches
+
+export function ajouterTache(texte: string, echeance?: string): boolean {
+  const t = nettoyer(texte, 120)
+  if (!t || state.taches.length >= MAX_TACHES) return false
+  commit({
+    ...state,
+    taches: [
+      ...state.taches,
+      { id: newId(), texte: t, fait: false, creeLe: aujourdhui(), ...(echeance && /^\d{4}-\d{2}-\d{2}$/.test(echeance) ? { echeance } : {}) },
+    ],
+  })
+  return true
+}
+
+export function basculerTache(id: string) {
+  commit({ ...state, taches: state.taches.map((t) => (t.id === id ? { ...t, fait: !t.fait } : t)) })
+}
+
+export function supprimerTache(id: string) {
+  commit({ ...state, taches: state.taches.filter((t) => t.id !== id) })
+}
+
+/** JSON copy of everything, for the Export button. */
+export function exporterSuivi(): string {
+  return JSON.stringify({ exporteLe: new Date().toISOString(), ...state }, null, 2)
+}
