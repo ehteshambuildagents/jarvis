@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  chiffres, relances, tachesTriees, joursEntre, jourISO, lireMontant, lireChantiers, lireTaches, salutation, nettoyer, euros,
+  chiffres, relances, tachesTriees, joursEntre, jourISO, lireMontant, lireChantiers, lireFacturesCsv, lireTaches, salutation, nettoyer, euros,
   type Chantier,
 } from './suivi-calc.ts'
 
@@ -107,4 +107,24 @@ test('salutation, nettoyage, euros', () => {
   assert.equal(salutation(3), 'Bonne nuit'); assert.equal(salutation(9), 'Bonjour'); assert.equal(salutation(17), 'Bonjour'); assert.equal(salutation(19), 'Bonsoir')
   assert.equal(nettoyer('a\n\n b\u0000', 3), 'a b')
   assert.match(euros(12450), /12.450.€/)
+})
+
+test('lireFacturesCsv : guillemets, date de la référence, id stable, lignes refusées listées', () => {
+  const csv = [
+    'Client;Type;Ref;Montant;Fichier',
+    '01 - Mr BOUCHER;FACTURE;FA20260607001;25529.38;Facture finale.pdf',
+    '"44 - Mr GALARD - ""La Galinette""";ACOMPTE;FAC20261014044;6460.01;Acompte 2026.pdf',
+    '9 - X;AVOIR;FA20260101001;10;a.pdf',
+    '9 - X;FACTURE;FA20261301001;10;mois 13.pdf',
+    '9 - X;FACTURE;FA20260607001;10;doublon.pdf',
+    '9 - Y;FACTURE;FA20260102001;abc;m.pdf',
+  ].join('\r\n')
+  const r = lireFacturesCsv(csv)
+  assert.deepEqual(r.chantiers.map((c) => [c.id, c.client, c.objet, c.statut, c.montant, c.date]), [
+    ['csv:FA20260607001', 'Mr BOUCHER', 'Facture finale', 'facture', 25529, '2026-06-07'],
+    ['csv:FAC20261014044', 'Mr GALARD - "La Galinette"', 'Acompte · Acompte 2026', 'facture', 6460, '2026-10-14'],
+  ])
+  assert.deepEqual(r.ignorees.map((x) => x.ligne), [4, 5, 6, 7])
+  assert.equal(lireFacturesCsv(csv, false).chantiers.length, 1)
+  assert.equal(lireChantiers(r.chantiers).length, 2) // what we store survives the loader
 })

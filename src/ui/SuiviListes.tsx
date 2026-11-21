@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
-  ajouterChantier, ajouterTache, basculerTache, changerStatut, relancer, supprimerChantier, supprimerTache, useSuivi,
+  ajouterChantier, ajouterTache, basculerTache, changerStatut, importerChantiers, relancer, supprimerChantier, supprimerTache, useSuivi,
 } from '../lib/suivi'
 import {
-  DELAI_RELANCE_JOURS, STATUTS, euros, jourISO, relances, tachesTriees, type Statut,
+  DELAI_RELANCE_JOURS, STATUTS, euros, jourISO, lireFacturesCsv, relances, tachesTriees, type Statut,
 } from '../lib/suivi-calc'
 import { Carte } from './Carte'
 
@@ -130,23 +130,49 @@ export function CarteChantiers() {
   const [objet, setObjet] = useState('')
   const [montant, setMontant] = useState('')
   const [statut, setStatut] = useState<Statut>('devis')
+  const fichier = useRef<HTMLInputElement>(null)
+  const [bilan, setBilan] = useState('')
+  const importer = async (e: ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    e.target.value = '' // lets the same file be chosen again
+    if (!f) return
+    if (f.size > 1_000_000) return setBilan('Fichier trop gros (1 Mo maximum).')
+    try {
+      const { chantiers: lus, ignorees } = lireFacturesCsv(await f.text())
+      const r = importerChantiers(lus)
+      const parts = [`${r.ajoutes} ajouté${r.ajoutes > 1 ? 's' : ''}`]
+      if (r.dejaLa) parts.push(`${r.dejaLa} déjà présent${r.dejaLa > 1 ? 's' : ''}`)
+      if (r.refuses) parts.push(`${r.refuses} refusé${r.refuses > 1 ? 's' : ''} (limite atteinte)`)
+      if (ignorees.length) parts.push(`${ignorees.length} ligne${ignorees.length > 1 ? 's' : ''} ignorée${ignorees.length > 1 ? 's' : ''} : ${ignorees.slice(0, 3).map((x) => `l.${x.ligne} ${x.raison}`).join(' ; ')}`)
+      setBilan(`Import : ${parts.join(' · ')}.`)
+    } catch {
+      setBilan('Import impossible : fichier illisible.')
+    }
+  }
   const tries = [...chantiers].sort((a, b) => ORDRE[a.statut] - ORDRE[b.statut] || (a.date < b.date ? 1 : -1))
 
   return (
     <Carte
       titre={`Chantiers & devis${chantiers.length ? ` · ${chantiers.length}` : ''}`}
       action={
-        <button
-          type="button"
-          className="pn-mini texte"
-          onClick={() => setOuvert((o) => !o)}
-          aria-expanded={ouvert}
-          aria-label="Ajouter un chantier ou un devis"
-        >
-          {ouvert ? 'FERMER' : '+ AJOUTER'}
-        </button>
+        <>
+          <button type="button" className="pn-mini texte" onClick={() => fichier.current?.click()} aria-label="Importer un CSV de factures">
+            IMPORTER
+          </button>
+          <button
+            type="button"
+            className="pn-mini texte"
+            onClick={() => setOuvert((o) => !o)}
+            aria-expanded={ouvert}
+            aria-label="Ajouter un chantier ou un devis"
+          >
+            {ouvert ? 'FERMER' : '+ AJOUTER'}
+          </button>
+        </>
       }
     >
+      <input ref={fichier} type="file" accept=".csv,text/csv" hidden aria-label="Fichier CSV de factures" onChange={importer} />
+      {bilan && <p className="pn-note" role="status">{bilan}</p>}
       {ouvert && (
         <form
           className="ch-form"

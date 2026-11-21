@@ -138,6 +138,75 @@ export function salutation(heure: number): string {
   return 'Bonsoir'
 }
 
+/**
+ * Default for the CSV import: deposit invoices (ACOMPTE) count in the turnover,
+ * like final invoices. If the final invoices already include the deposit, turn
+ * this off: deposits are then skipped. Not verified against the real invoices.
+ */
+export const ACOMPTES_DANS_CA = true
+
+/** Split one `;`-separated line, honouring "double quotes" ("" is a quote). */
+function decouperLigne(ligne: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  let guillemets = false
+  for (let i = 0; i < ligne.length; i++) {
+    const ch = ligne[i]
+    if (guillemets) {
+      if (ch === '"' && ligne[i + 1] === '"') { cur += '"'; i++ }
+      else if (ch === '"') guillemets = false
+      else cur += ch
+    } else if (ch === '"') guillemets = true
+    else if (ch === ';') { out.push(cur); cur = '' }
+    else cur += ch
+  }
+  out.push(cur)
+  return out
+}
+
+export type ImportCsv = { chantiers: Chantier[]; ignorees: { ligne: number; raison: string }[] }
+
+/**
+ * Invoices CSV "Client;Type;Ref;Montant;Fichier". The day is read from the
+ * reference (FA20260607001 → 2026-06-07). Each row gets the stable id `csv:<ref>`
+ * so importing the same file twice adds nothing. Rows that cannot be read are
+ * listed, never guessed.
+ */
+export function lireFacturesCsv(texte: string, acomptesDansCA = ACOMPTES_DANS_CA): ImportCsv {
+  const lignes = texte.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim() !== '')
+  const chantiers: Chantier[] = []
+  const ignorees: ImportCsv['ignorees'] = []
+  const vus = new Set<string>()
+  lignes.forEach((l, i) => {
+    if (i === 0) return // header
+    const [client, type, ref, montant, fichier] = decouperLigne(l)
+    const n = i + 1
+    const t = String(type ?? '').trim().toUpperCase()
+    if (t !== 'FACTURE' && t !== 'ACOMPTE') return void ignorees.push({ ligne: n, raison: `type inconnu « ${nettoyer(type, 20)} »` })
+    if (t === 'ACOMPTE' && !acomptesDansCA) return void ignorees.push({ ligne: n, raison: 'acompte non compté' })
+    const m = /(\d{4})(\d{2})(\d{2})/.exec(String(ref ?? ''))
+    const date = m ? `${m[1]}-${m[2]}-${m[3]}` : ''
+    const d = date ? new Date(`${date}T00:00:00Z`) : null
+    if (!d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return void ignorees.push({ ligne: n, raison: 'date illisible dans la référence' })
+    const clientNet = nettoyer(String(client ?? '').replace(/^\s*\d+\s*-\s*/, ''), 60)
+    const refNet = nettoyer(ref, 40)
+    const brut = Number(String(montant ?? '').replace(',', '.'))
+    if (!clientNet || !refNet || !Number.isFinite(brut) || brut < 0) return void ignorees.push({ ligne: n, raison: 'client, référence ou montant illisible' })
+    if (vus.has(refNet)) return void ignorees.push({ ligne: n, raison: `référence en double ${refNet}` })
+    vus.add(refNet)
+    const objet = nettoyer(String(fichier ?? '').replace(/\.pdf$/i, ''), 70)
+    chantiers.push({
+      id: `csv:${refNet}`,
+      client: clientNet,
+      objet: t === 'ACOMPTE' ? nettoyer(`Acompte · ${objet}`, 80) : objet,
+      statut: 'facture',
+      montant: lireMontant(brut),
+      date,
+    })
+  })
+  return { chantiers, ignorees }
+}
+
 /** Keep only well-formed rows from stored data: a damaged store must not break the screen. */
 export function lireChantiers(raw: unknown): Chantier[] {
   if (!Array.isArray(raw)) return []

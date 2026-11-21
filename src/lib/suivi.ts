@@ -72,6 +72,16 @@ export function ajouterChantier(f: { client: string; objet: string; montant: str
   return true
 }
 
+/** Adds imported rows whose id is not already there; the existing ones are left untouched. */
+export function importerChantiers(rows: Chantier[]): { ajoutes: number; dejaLa: number; refuses: number } {
+  const ids = new Set(state.chantiers.map((c) => c.id))
+  const neufs = rows.filter((r) => !ids.has(r.id))
+  const place = Math.max(0, MAX_CHANTIERS - state.chantiers.length)
+  const pris = neufs.slice(0, place)
+  if (pris.length) commit({ ...state, chantiers: [...state.chantiers, ...pris] })
+  return { ajoutes: pris.length, dejaLa: rows.length - neufs.length, refuses: neufs.length - pris.length }
+}
+
 /** A status change restarts the clock: the "date" is the day it happened. */
 export function changerStatut(id: string, statut: Statut) {
   commit({
