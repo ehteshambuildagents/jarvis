@@ -884,136 +884,132 @@ kbd {
   overflow: hidden;
 }
 
-/* -- beat 1: the status bar -------------------------------------------- */
+/* -- the progress screen ----------------------------------------------- */
 
-.boot-bar {
-  position: absolute;
-  top: 12%;
-  left: 0;
-  right: 0;
-  padding: 0 min(9vw, 140px);
-  transition: opacity 0.6s ease, filter 0.6s ease;
-}
-.boot-bar-dim { opacity: 0.28; filter: blur(0.6px); }
+.boot { display: grid; place-items: center; }
 
-.boot-bar-frame {
+.boot-prog {
   position: relative;
-  border-top: 1.5px solid var(--accent);
-  border-bottom: 1.5px solid var(--accent);
-  padding: 14px 26px 12px;
-  clip-path: polygon(3% 0, 97% 0, 100% 42%, 97% 100%, 3% 100%, 0 42%);
-  box-shadow:
-    inset 0 0 40px color-mix(in srgb, var(--accent) 12%, transparent),
-    0 0 30px color-mix(in srgb, var(--accent) 18%, transparent);
+  width: min(880px, 88vw);
+  padding: clamp(28px, 6vh, 60px) clamp(22px, 4vw, 56px);
 }
 
-.boot-bar-title {
-  display: inline-flex;
-  align-items: center;
+/* HUD corner brackets */
+.boot-coin {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 0 solid var(--accent);
+  opacity: 0.75;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 60%, transparent));
+}
+.boot-coin-hg { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+.boot-coin-hd { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+.boot-coin-bg { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+.boot-coin-bd { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
+
+.boot-prog-tete {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
   font-family: 'JetBrains Mono', monospace;
-  font-size: clamp(18px, 3.4vw, 40px);
-  font-weight: 300;
-  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.boot-prog-titre { font-size: 12px; letter-spacing: 0.36em; color: #eafcff; opacity: 0.9; }
+.boot-prog-etape { font-size: 11px; letter-spacing: 0.2em; color: var(--accent); opacity: 0.8; text-align: right; }
+
+/* The big percentage. tabular-nums and a minimum width keep it from jittering as digits change. */
+.boot-pct {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  margin: clamp(10px, 3vh, 30px) 0 clamp(10px, 2.4vh, 26px);
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 200;
+  line-height: 0.9;
   color: #eafcff;
-  text-shadow: 0 0 26px color-mix(in srgb, var(--accent) 60%, transparent);
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 0 26px color-mix(in srgb, var(--accent) 75%, transparent),
+    0 0 80px color-mix(in srgb, var(--accent) 40%, transparent);
 }
-.boot-dots { opacity: 0.6; margin: 0 0.2em; }
-.boot-cursor {
-  display: inline-block;
-  width: 0.6em;
-  height: 1.05em;
-  margin-left: 0.15em;
-  background: var(--accent);
-  animation: bootBlink 0.7s steps(1) infinite;
-}
-@keyframes bootBlink { 50% { opacity: 0 } }
+.boot-pct-n { min-width: 2ch; text-align: right; font-size: clamp(88px, 24vmin, 230px); }
+.boot-pct-u { margin: 0.5em 0 0 0.12em; font-size: clamp(28px, 6.4vmin, 68px); color: var(--accent); opacity: 0.75; }
 
-.boot-seg { display: flex; gap: 3px; margin-top: 12px; }
-.boot-seg-cell {
-  flex: 1;
-  height: 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  transition: background 0.12s ease, box-shadow 0.12s ease;
+/* The bar: a lit fill with a segmented look, a bright tip and a moving shimmer. */
+.boot-rail {
+  position: relative;
+  height: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--accent) 12%, transparent), 0 0 24px color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.boot-seg-cell[data-on='1'] {
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
+.boot-rail-plein {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) * var(--pct) / 100);
+  overflow: hidden;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent), var(--accent) 78%, #eafcff);
+  border-right: 2px solid #ffffff;
+  box-shadow: 0 0 14px var(--accent), 0 0 40px color-mix(in srgb, var(--accent) 55%, transparent);
+  transition: width 0.12s linear;
+}
+.boot-rail-plein::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 13px, rgba(1, 8, 14, 0.55) 13px 15px);
+}
+.boot-rail-plein::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -70px;
+  width: 70px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  animation: bootBrille 1.5s linear infinite;
+}
+@keyframes bootBrille { to { left: 100%; } }
+.boot-rail-rep {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 1px;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  z-index: 1;
+}
+.boot-rail-echelle {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 9px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+  opacity: 0.5;
 }
 
-.boot-log {
-  margin-top: 14px;
+.boot-journal {
+  list-style: none;
+  margin: clamp(16px, 3vh, 28px) 0 0;
+  padding: 0;
+  min-height: 11.4em;
   font-family: 'JetBrains Mono', monospace;
   font-size: 12px;
   line-height: 1.9;
-  letter-spacing: 0.06em;
-  opacity: 0.75;
+  letter-spacing: 0.08em;
+  color: var(--accent);
 }
-.boot-log-line { animation: bootLogIn 0.25s ease both; }
-.boot-log-line::before { content: '\203a  '; opacity: 0.5; }
-@keyframes bootLogIn { from { opacity: 0; transform: translateX(-8px) } }
+.boot-journal li { opacity: 0.55; animation: bootLogIn 0.25s ease both; }
+.boot-journal li::before { content: '\203a  '; opacity: 0.6; }
+.boot-journal li.ok { opacity: 0.85; }
+.boot-journal li.ok::after { content: '  \2713'; color: #7dffb2; }
+@keyframes bootLogIn { from { opacity: 0; transform: translateX(-8px); } }
 
-/* -- beats 2-4: the centre stage --------------------------------------- */
-
-.boot-stage {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-}
-.boot-rings,
-.boot-reactor {
-  width: min(58vmin, 520px);
-  height: min(58vmin, 520px);
-  overflow: visible;
-}
-.boot-suit {
-  width: min(76vmin, 740px);
-  height: min(58vmin, 560px);
-  margin-top: 8vh;
-  overflow: visible;
-}
-
-.boot-ring {
-  fill: none;
-  stroke: var(--accent);
-  opacity: 0.8;
-  transform-box: fill-box;
-  transform-origin: center;
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 50%, transparent));
-}
-.boot-name {
-  fill: #eafcff;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 20px;
-  text-anchor: middle;
-  dominant-baseline: middle;
-}
-
-.boot-wire {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.4;
-  opacity: 0.9;
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 55%, transparent));
-}
-.boot-wire-dim { opacity: 0.4; stroke-width: 1; }
-.boot-suit-fig { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 40%, transparent)); }
-.boot-eye {
-  fill: #eafcff;
-  stroke: none;
-  filter: drop-shadow(0 0 7px var(--accent)) drop-shadow(0 0 16px var(--accent));
-}
-.boot-core {
-  fill: #eafcff;
-  stroke: #eafcff;
-  stroke-width: 2;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 0 10px var(--accent)) drop-shadow(0 0 22px var(--accent));
-}
-.boot-scan {
-  fill: var(--accent);
-  filter: drop-shadow(0 0 8px var(--accent));
-}
 .boot-skip {
   position: absolute;
   left: 0;
@@ -1029,15 +1025,20 @@ kbd {
   pointer-events: none;
 }
 
-/* The burst of light that hands the screen over: it leaves the centre and fades over the
-   welcome screen, which is already opaque beneath it. */
-.boot-burst {
-  position: fixed;
-  inset: 0;
+/* The "ready" frame at 100 %, held a moment, then dissolved under a burst of light. It sits above
+   the welcome screen, which is already opaque beneath it, so the main screen is never shown. */
+.boot-pret {
   z-index: 40;
   pointer-events: none;
+  animation: bootPret 1200ms ease-in both;
+}
+.boot-pret-court { animation-duration: 500ms; }
+@keyframes bootPret { 0%, 38% { opacity: 1; } 100% { opacity: 0; } }
+.boot-burst {
+  position: absolute;
+  inset: 0;
   background: radial-gradient(circle at 50% 50%, rgba(234, 252, 255, 0.95) 0%, color-mix(in srgb, var(--accent) 55%, transparent) 22%, transparent 62%);
-  animation: bootBurst 1000ms ease-out both;
+  animation: bootBurst 800ms ease-out 400ms both;
 }
 .boot-burst::after {
   content: '';
@@ -1050,50 +1051,13 @@ kbd {
   border-radius: 50%;
   border: 2px solid #eafcff;
   box-shadow: 0 0 40px var(--accent), inset 0 0 40px var(--accent);
-  animation: bootShock 1000ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  animation: bootShock 800ms cubic-bezier(0.2, 0.7, 0.3, 1) 400ms both;
 }
-@keyframes bootBurst { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes bootBurst { 0% { opacity: 0; } 14% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes bootShock { from { transform: scale(0.4); opacity: 0.9; } to { transform: scale(7); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .boot-burst { display: none; } }
-.boot-tag {
-  fill: var(--accent);
-  opacity: 0.55;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-anchor: middle;
-}
-
-.boot-r-seg {
-  stroke: color-mix(in srgb, var(--accent) 30%, transparent);
-  stroke-width: 8;
-}
-.boot-r-on { stroke: #dffbff; filter: drop-shadow(0 0 8px var(--accent)); }
-.boot-r-ring {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  opacity: calc(0.3 + var(--glow) * 0.6);
-}
-.boot-r-ring-in { stroke-width: 1.5; opacity: calc(0.2 + var(--glow) * 0.5); }
-.boot-r-tri {
-  fill: color-mix(in srgb, var(--accent) calc(var(--glow) * 45%), transparent);
-  stroke: #eafcff;
-  stroke-width: 3;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 0 calc(var(--glow) * 26px) var(--accent));
-}
-.boot-r-tri-in {
-  fill: color-mix(in srgb, #eafcff calc(var(--glow) * 60%), transparent);
-  stroke: none;
-}
-.boot-r-v {
-  fill: none;
-  stroke: #05161a;
-  stroke-width: 3.5;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  opacity: var(--glow);
+@media (prefers-reduced-motion: reduce) {
+  .boot-rail-plein::after { animation: none; }
+  .boot-burst { display: none; }
 }
 
 @media (max-width: 900px) {
