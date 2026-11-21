@@ -2,7 +2,7 @@
 """
 Ajoute le montant HT, lu sur chaque facture PDF, au CSV des factures.
 
-    python3 -I scripts/factures-ht.py ENTREE.csv DOSSIER_CLIENTS SORTIE.csv [--exclure REF ...] [--exclusions FICHIER]
+    python3 -I scripts/factures-ht.py ENTREE.csv DOSSIER_CLIENTS SORTIE.csv [--exclure REF ...] [--exclusions FICHIER] [--dates FICHIER]
 
 - ENTREE.csv : « Client;Type;Ref;Montant;Fichier » (Montant = TTC).
 - Chaque PDF est cherché dans DOSSIER_CLIENTS/<Client>/Facture/<Fichier>.
@@ -13,6 +13,9 @@ Ajoute le montant HT, lu sur chaque facture PDF, au CSV des factures.
   d'origine ne sont jamais modifiés : on lit les PDF, on écrit un nouveau CSV.
 - --exclure REF : lignes à ne pas reprendre (doublon de facture, par exemple).
 - --exclusions FICHIER : même chose, une référence par ligne (« # » = commentaire).
+- --dates FICHIER : dates à imposer, une ligne « REF AAAA-MM-JJ » (« # » = commentaire), pour une
+  facture dont le PDF porte une mauvaise date et que l'on ne peut plus modifier (déjà envoyée).
+  Le PDF n'est pas touché ; l'écart est écrit dans le rapport.
 - Écriture sûre : SORTIE.csv est écrit à côté puis renommé (JARVIS ne lit jamais un fichier à
   moitié écrit), l'ancienne version reste dans SORTIE.csv.precedent, et un rapport lisible est
   écrit dans SORTIE.csv.rapport.txt. En cas d'échec avant l'écriture, SORTIE.csv n'est pas touché.
@@ -97,10 +100,23 @@ def textes(chemins):
 
 def main(argv):
     exclus = set()
+    dates_forcees = {}
     args = []
     i = 0
     while i < len(argv):
-        if argv[i] == "--exclusions":
+        if argv[i] == "--dates":
+            i += 1
+            if i >= len(argv):
+                sys.exit("--dates demande un fichier")
+            with open(argv[i], encoding="utf-8") as fx:
+                for ligne in fx:
+                    morceaux = ligne.split("#", 1)[0].split()
+                    if len(morceaux) == 2 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", morceaux[1]):
+                        dates_forcees[morceaux[0]] = morceaux[1]
+                    elif morceaux:
+                        sys.exit(f"--dates : ligne illisible « {ligne.strip()} » (attendu : REF AAAA-MM-JJ)")
+            i += 1
+        elif argv[i] == "--exclusions":
             i += 1
             if i >= len(argv):
                 sys.exit("--exclusions demande un fichier")
@@ -166,7 +182,11 @@ def main(argv):
                 if mttc and mtva and abs(valeur + euros(mtva.group(1)) - euros(mttc.group(1))) > 0.02:
                     problemes.append(f"{ref} : HT {valeur:.2f} + TVA {mtva.group(1)} ne font pas le TTC {mttc.group(1)}")
             date = date_emission(t)
-            if not date:
+            if ref in dates_forcees:
+                if date != dates_forcees[ref]:
+                    problemes.append(f"{ref} : date du PDF {date or 'illisible'}, remplacée par {dates_forcees[ref]} (fichier --dates)")
+                date = dates_forcees[ref]
+            elif not date:
                 problemes.append(f"{ref} : date d'émission illisible")
             else:
                 mr = re.search(r"(\d{4})(\d{2})(\d{2})", ref)
