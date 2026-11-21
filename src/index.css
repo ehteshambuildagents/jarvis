@@ -943,10 +943,10 @@ kbd {
 .boot-log {
   margin-top: 14px;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.9;
   letter-spacing: 0.06em;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 .boot-log-line { animation: bootLogIn 0.25s ease both; }
 .boot-log-line::before { content: '\203a  '; opacity: 0.5; }
@@ -961,10 +961,15 @@ kbd {
   place-items: center;
 }
 .boot-rings,
-.boot-suit,
 .boot-reactor {
   width: min(58vmin, 520px);
   height: min(58vmin, 520px);
+  overflow: visible;
+}
+.boot-suit {
+  width: min(76vmin, 740px);
+  height: min(58vmin, 560px);
+  margin-top: 8vh;
   overflow: visible;
 }
 
@@ -993,6 +998,63 @@ kbd {
 }
 .boot-wire-dim { opacity: 0.4; stroke-width: 1; }
 .boot-suit-fig { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 40%, transparent)); }
+.boot-eye {
+  fill: #eafcff;
+  stroke: none;
+  filter: drop-shadow(0 0 7px var(--accent)) drop-shadow(0 0 16px var(--accent));
+}
+.boot-core {
+  fill: #eafcff;
+  stroke: #eafcff;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 10px var(--accent)) drop-shadow(0 0 22px var(--accent));
+}
+.boot-scan {
+  fill: var(--accent);
+  filter: drop-shadow(0 0 8px var(--accent));
+}
+.boot-skip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5%;
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--accent);
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* The burst of light that hands the screen over: it leaves the centre and fades over the
+   welcome screen, which is already opaque beneath it. */
+.boot-burst {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(234, 252, 255, 0.95) 0%, color-mix(in srgb, var(--accent) 55%, transparent) 22%, transparent 62%);
+  animation: bootBurst 1000ms ease-out both;
+}
+.boot-burst::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 20vmin;
+  height: 20vmin;
+  margin: -10vmin 0 0 -10vmin;
+  border-radius: 50%;
+  border: 2px solid #eafcff;
+  box-shadow: 0 0 40px var(--accent), inset 0 0 40px var(--accent);
+  animation: bootShock 1000ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+@keyframes bootBurst { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes bootShock { from { transform: scale(0.4); opacity: 0.9; } to { transform: scale(7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .boot-burst { display: none; } }
 .boot-tag {
   fill: var(--accent);
   opacity: 0.55;

@@ -14,10 +14,10 @@
   cursor: pointer;
   text-transform: none;
   letter-spacing: 0.04em;
-  animation: ac-entree 800ms ease both;
+  /* Opaque from the first frame: the boot's burst of light fades over it, and the main screen
+     beneath is never seen half-dressed. */
 }
 .ac.sortie { animation: ac-sortie 700ms ease both; pointer-events: none; }
-@keyframes ac-entree { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ac-sortie { to { opacity: 0; transform: scale(1.015); } }
 
 /* Slow concentric rings behind everything, the reactor's echo. */

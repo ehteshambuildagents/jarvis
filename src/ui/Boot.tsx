@@ -1,35 +1,46 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../store'
+import { skipBoot } from '../lib/boot-skip'
 
 /**
  * The start-up sequence, rebuilt to the Iron Man boot it is quoting.
  *
  * Four beats, in order, cyan on black:
- *   1. an angular status bar — "INITIATING SYSTEM" — over a scrolling boot log,
+ *   1. an angular status bar — "INITIALISATION SYSTÈME" — over a scrolling boot log,
  *      with a segmented bar filling left to right;
- *   2. concentric reticle rings assembling inward until "J.A.R.V.I.S" resolves
- *      at the centre;
- *   3. the suit schematic — a wireframe figure with component call-outs;
- *   4. the triangular arc reactor lighting from a dim outline to full glow,
- *      which is the hand-off into the live scene behind it.
+ *   2. concentric reticle rings assembling inward, then "J.A.R.V.I.S" resolving
+ *      beneath them;
+ *   3. the armour bust — a wireframe helmet and shoulders drawn line by line, a scan
+ *      sweeping down it, the chest reactor lighting at the end;
+ *   4. the triangular arc reactor lighting from a dim outline to full glow.
+ *
+ * When the live interface takes over, a burst of light leaves the centre and fades over
+ * whatever is beneath (the welcome screen, which is already opaque), so the main screen
+ * is never shown half-dressed.
+ *
+ * A click or Enter / Space / Escape skips to the last beat (the app then moves on at once).
  *
  * It is one full-frame overlay driven by a small stage clock rather than four
  * components, so the timing is legible in one place. Everything is SVG and CSS
  * — no images to load, nothing that can arrive late and stall the first beat.
  */
 
-/** The stage boundaries, in milliseconds from power-on. `done` is when the
- *  overlay dissolves; App owns the actual hand-off, this is only for pacing. */
-const T = { rings: 2600, suit: 5200, reactor: 7200 }
+/** The stage boundaries, in milliseconds from power-on. App owns the actual hand-off
+ *  (9.2 s); this is only for pacing. */
+const T = { rings: 2400, suit: 4900, reactor: 7200 }
+/** Skip requests are ignored this long after the sequence starts (a double-click on the start button). */
+const SKIP_GUARD_MS = 800
+/** How long the burst lasts after the hand-off. */
+const BURST_MS = 1000
 
 const LOG = [
-  'MONTAGE DU VOLUME F:/SAUVEGARDE (MASQUÉ)',
-  'EXTENSION MÉMOIRE SYSTÈME ...... OK',
-  'TÉLÉMÉTRIE / CLIMATISATION',
-  'RETRAIT CONFIGURATION SYSTÈME',
+  'ALIMENTATION PRINCIPALE ........ OK',
+  'RÉACTEUR / STABILISATION',
+  'LIAISON PONT LOCAL',
+  'CHARGEMENT DES MODULES',
   'SOMME DE CONTRÔLE ............. OK',
-  'LANCEMENT OUTIL SYSTÈME',
+  'INTERFACE PRÊTE',
 ]
 
 type Stage = 'bar' | 'rings' | 'suit' | 'reactor'
@@ -38,6 +49,10 @@ export function Boot() {
   const phase = useStore((s) => s.phase)
   const reduced = useReducedMotion()
   const [t, setT] = useState(0)
+  const [passe, setPasse] = useState(false)
+  const [rafale, setRafale] = useState(false)
+  const [phasePrec, setPhasePrec] = useState(phase)
+  const debut = useRef(0)
 
   // A single clock: elapsed milliseconds since the boot phase began. Every
   // stage reads from it, so nothing can drift out of step with anything else.
@@ -50,21 +65,59 @@ export function Boot() {
   useEffect(() => {
     if (phase !== 'boot') {
       setT(0)
+      setPasse(false)
       return
     }
     const start = Date.now()
+    debut.current = start
     setT(0)
     const id = setInterval(() => setT(Date.now() - start), 50)
     return () => clearInterval(id)
   }, [phase])
 
-  if (phase !== 'boot') return null
+  // The burst: only on the way out of a real boot, never at page load or after a failed start.
+  // Decided during the render that sees the phase change, not in an effect after it: an effect
+  // runs one frame later, and for that frame the main screen would show between the two.
+  if (phase !== phasePrec) {
+    setPhasePrec(phase)
+    if (phasePrec === 'boot' && phase !== 'boot' && phase !== 'offline') setRafale(true)
+    else if (phase === 'offline') setRafale(false)
+  }
+  useEffect(() => {
+    if (!rafale) return
+    const id = setTimeout(() => setRafale(false), BURST_MS)
+    return () => clearTimeout(id)
+  }, [rafale])
 
-  const stage: Stage =
-    t >= T.reactor ? 'reactor' : t >= T.suit ? 'suit' : t >= T.rings ? 'rings' : 'bar'
+  // Skip: a click anywhere, or Enter / Space / Escape.
+  useEffect(() => {
+    if (phase !== 'boot') return
+    const passer = () => {
+      // The first moments are protected: a double-click on the start button must not skip the show.
+      if (Date.now() - debut.current < SKIP_GUARD_MS) return
+      setPasse(true)
+      skipBoot()
+    }
+    const touche = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') passer()
+    }
+    window.addEventListener('keydown', touche)
+    window.addEventListener('pointerdown', passer)
+    return () => {
+      window.removeEventListener('keydown', touche)
+      window.removeEventListener('pointerdown', passer)
+    }
+  }, [phase])
 
-  const logShown = Math.min(LOG.length, Math.floor((t / T.rings) * (LOG.length + 1)))
-  const barPct = Math.min(1, t / (T.rings - 300))
+  if (phase !== 'boot') return rafale && !reduced ? <div className="boot-burst" aria-hidden="true" /> : null
+
+  // Skipped: land on the last beat, fully lit, until the app hands over.
+  const e = passe ? Math.max(t, T.reactor + 1500) : t
+
+  const stage: Stage = e >= T.reactor ? 'reactor' : e >= T.suit ? 'suit' : e >= T.rings ? 'rings' : 'bar'
+
+  const logShown = passe ? LOG.length : Math.min(LOG.length, Math.floor((e / T.rings) * (LOG.length + 1)))
+  const barPct = passe ? 1 : Math.min(1, e / (T.rings - 300))
 
   return (
     <AnimatePresence>
@@ -78,7 +131,7 @@ export function Boot() {
         <div className={`boot-bar ${stage !== 'bar' ? 'boot-bar-dim' : ''}`}>
           <div className="boot-bar-frame">
             <span className="boot-bar-title">
-              INITIALISATION SYSTÈME 1<span className="boot-dots">…</span>
+              INITIALISATION SYSTÈME<span className="boot-dots">…</span>
               <span className="boot-cursor" />
             </span>
             <div className="boot-seg">
@@ -104,8 +157,10 @@ export function Boot() {
         <div className="boot-stage">
           {stage === 'rings' && <Rings reduced={!!reduced} />}
           {stage === 'suit' && <Suit reduced={!!reduced} />}
-          {stage === 'reactor' && <Reactor reduced={!!reduced} t={t - T.reactor} />}
+          {stage === 'reactor' && <Reactor reduced={!!reduced} t={e - T.reactor} />}
         </div>
+
+        <div className="boot-skip">clic ou touche pour passer</div>
       </motion.div>
     </AnimatePresence>
   )
@@ -113,7 +168,7 @@ export function Boot() {
 
 /* ------------------------------------------------------------------ beat 2 */
 
-/** Concentric reticle rings drawing inward, with the name resolving last. */
+/** Concentric reticle rings drawing inward, with the name resolving beneath them. */
 function Rings({ reduced }: { reduced: boolean }) {
   const ease = 'easeOut'
   const ring = (r: number, delay: number, dash: string, w = 1) => (
@@ -130,7 +185,7 @@ function Rings({ reduced }: { reduced: boolean }) {
     />
   )
   return (
-    <svg className="boot-rings" viewBox="-160 -160 320 320">
+    <svg className="boot-rings" viewBox="-160 -160 320 350">
       <g>
         {ring(150, 0.0, '3 6')}
         {ring(128, 0.08, '40 8 12 8', 1.4)}
@@ -138,9 +193,10 @@ function Rings({ reduced }: { reduced: boolean }) {
         {ring(84, 0.24, '30 6 6 6', 1.6)}
         {ring(60, 0.34, '1 3')}
       </g>
+      {/* Beneath the rings: written across them, the letters touched the circles. */}
       <motion.text
         x="0"
-        y="6"
+        y="178"
         className="boot-name"
         initial={reduced ? { opacity: 1 } : { opacity: 0, letterSpacing: '1.4em' }}
         animate={{ opacity: 1, letterSpacing: '0.42em' }}
@@ -155,54 +211,104 @@ function Rings({ reduced }: { reduced: boolean }) {
 /* ------------------------------------------------------------------ beat 3 */
 
 /**
- * The suit schematic — a wireframe figure flanked by component call-outs, the
- * way the film flashes the armour blueprint mid-boot. Not the actual Mark VII
- * geometry, but the same read: a lit humanoid outline and exploded diagrams.
+ * The right half of the armour bust. Drawn once and mirrored, so both sides are
+ * exactly alike. x = 0 is the centre line; y runs from the crown (-132) to the base (120).
+ */
+function Moitie({ reduced, miroir }: { reduced: boolean; miroir: boolean }) {
+  const trace = (d: string, delay: number, dim = false, dur = 1.1) => (
+    <motion.path
+      className={dim ? 'boot-wire boot-wire-dim' : 'boot-wire'}
+      d={d}
+      initial={reduced ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0 }}
+      animate={{ pathLength: 1, opacity: dim ? 0.45 : 0.95 }}
+      transition={{ duration: dur, delay, ease: 'easeInOut' }}
+    />
+  )
+  return (
+    <g transform={miroir ? 'scale(-1 1)' : undefined}>
+      {/* helmet: crown, temple, cheek, jaw, chin */}
+      {trace('M0,-132 C27,-132 51,-113 55,-86 L59,-54 C59,-34 51,-16 38,-4 L24,12 L10,21 L0,23', 0)}
+      {/* inner edge of the helmet */}
+      {trace('M0,-120 C22,-120 42,-105 46,-84 L50,-54 C50,-36 43,-20 32,-9 L20,6 L8,13 L0,15', 0.25, true)}
+      {/* brow ridge and forehead line */}
+      {trace('M5,-84 L47,-96', 0.4, true, 0.7)}
+      {trace('M0,-132 L0,-84', 0.35, true, 0.7)}
+      {/* the eye: an angled slit, lit */}
+      <motion.path
+        className="boot-eye"
+        d="M9,-62 L43,-71 L45,-60 L14,-49 Z"
+        initial={reduced ? { opacity: 1 } : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.6, delay: 1.3 }}
+      />
+      {/* cheek plate and the mouth grille */}
+      {trace('M47,-48 C47,-31 40,-16 30,-4', 0.6, true, 0.8)}
+      {trace('M0,-30 L21,-23 L26,-9', 0.7, true, 0.8)}
+      {trace('M7,-19 L7,-9 M13,-17 L13,-7 M19,-15 L19,-7', 0.9, true, 0.6)}
+      {/* neck, shoulder and pauldron */}
+      {trace('M25,15 L28,36 L74,46 L110,54 L118,76 L109,94 L90,98 L66,82 L44,72 L31,67', 0.5)}
+      {trace('M74,46 L80,74 M96,56 L99,86 M31,67 L26,100', 0.9, true, 0.8)}
+      {/* chest plate */}
+      {trace('M44,72 L40,104 M18,74 L14,104', 1.0, true, 0.7)}
+    </g>
+  )
+}
+
+/**
+ * The armour bust — a lit wireframe helmet and shoulders, a scan sweeping down it, the
+ * chest reactor igniting at the end, with call-outs either side. Not the actual Mark VII
+ * geometry, but the same read.
  */
 function Suit({ reduced }: { reduced: boolean }) {
   return (
-    <svg className="boot-suit" viewBox="-200 -150 400 300">
+    <svg className="boot-suit" viewBox="-175 -150 350 262">
+      <g className="boot-suit-fig">
+        <Moitie reduced={reduced} miroir={false} />
+        <Moitie reduced={reduced} miroir />
+      </g>
+
+      {/* the chest reactor, igniting once the outline is drawn */}
       <motion.g
-        className="boot-suit-fig"
-        initial={reduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6 }}
+        initial={reduced ? { opacity: 1 } : { opacity: 0, scale: 0.6 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.5, delay: 1.6 }}
+        style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
       >
-        <motion.path
-          className="boot-wire"
-          d="M0,-118 C11,-118 17,-108 17,-96 C17,-86 12,-80 12,-74
-             L22,-64 L30,-30 L26,26 L34,64 L28,66 L18,30 L16,64 L20,110
-             L6,112 L2,66 L-2,66 L-6,112 L-20,110 L-16,64 L-18,30 L-28,66
-             L-34,64 L-26,26 L-30,-30 L-22,-64 L-12,-74 C-12,-80 -17,-86 -17,-96
-             C-17,-108 -11,-118 0,-118 Z"
-          initial={reduced ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: 1, opacity: 1 }}
-          transition={{ duration: 1.4, ease: 'easeInOut' }}
-        />
-        <path className="boot-wire boot-wire-dim" d="M-9,-104 L9,-104 M-8,-96 L8,-96 M0,-92 L0,-84" />
-        <circle className="boot-wire" cx="0" cy="-40" r="9" />
-        <path className="boot-wire boot-wire-dim" d="M0,-49 L0,-31 M-9,-40 L9,-40" />
+        <circle className="boot-wire boot-wire-dim" cx="0" cy="84" r="23" strokeDasharray="4 5" />
+        <circle className="boot-wire" cx="0" cy="84" r="15" />
+        <path className="boot-core" d="M0,73 L10,91 L-10,91 Z" />
       </motion.g>
 
-      {[-150, 150].map((x, i) => (
+      {/* the scan sweeping down the figure */}
+      {!reduced && (
+        <motion.rect
+          className="boot-scan"
+          x="-120"
+          width="240"
+          height="2"
+          initial={{ y: -134, opacity: 0 }}
+          animate={{ y: [-134, 104], opacity: [0, 0.9, 0.9, 0] }}
+          transition={{ duration: 1.7, delay: 1.2, ease: 'easeInOut' }}
+        />
+      )}
+
+      {[-1, 1].map((side, i) => (
         <motion.g
-          key={x}
+          key={side}
           className="boot-callout"
-          initial={reduced ? { opacity: 1 } : { opacity: 0, x: x > 0 ? 20 : -20 }}
+          initial={reduced ? { opacity: 1 } : { opacity: 0, x: side * 20 }}
           animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.5, delay: 0.3 + i * 0.12 }}
+          transition={{ duration: 0.5, delay: 0.5 + i * 0.15 }}
         >
-          <circle className="boot-wire" cx={x} cy="-10" r="26" strokeDasharray="30 6 6 6" />
-          <circle className="boot-wire boot-wire-dim" cx={x} cy="-10" r="15" />
-          <circle className="boot-wire" cx={x} cy="-10" r="3" />
-          <path
-            className="boot-wire boot-wire-dim"
-            d={x > 0 ? `M${x - 26},-10 L60,-10` : `M${x + 26},-10 L-60,-10`}
-          />
+          <circle className="boot-wire" cx={side * 132} cy="-50" r="20" strokeDasharray="24 6 6 6" />
+          <circle className="boot-wire boot-wire-dim" cx={side * 132} cy="-50" r="11" />
+          <circle className="boot-wire" cx={side * 132} cy="-50" r="2.5" />
+          <path className="boot-wire boot-wire-dim" d={`M${side * 112},-50 L${side * 88},-50 L${side * 56},-62`} />
+          <text x={side * 132} y="-16" className="boot-tag">
+            {side < 0 ? 'RT / PWR' : 'HUD / MK'}
+          </text>
         </motion.g>
       ))}
-      <text x="-150" y="34" className="boot-tag">RT / PWR</text>
-      <text x="150" y="34" className="boot-tag">DEP / MK</text>
     </svg>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ACCUEIL, COMPANY_NAME, OWNER_NAME } from '../config'
 import { useJob } from '../lib/jobs'
 import { useSuivi } from '../lib/suivi'
@@ -21,7 +21,7 @@ const hm = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit'
 export function Accueil() {
   const phase = useStore((s) => s.phase)
   const [etat, setEtat] = useState<'cache' | 'visible' | 'sortie'>('cache')
-  const precedente = useRef(phase)
+  const [phasePrec, setPhasePrec] = useState(phase)
   const agenda = useJob('agenda')
   const site = useJob('site')
   const devis = useJob('devis')
@@ -29,12 +29,13 @@ export function Accueil() {
   const { chantiers, taches } = useSuivi()
 
   // Appears when the boot sequence hands over, not before and never again until the next power-up.
-  useEffect(() => {
-    const avant = precedente.current
-    precedente.current = phase
-    if (ACCUEIL && avant === 'boot' && phase !== 'boot' && phase !== 'offline') setEtat('visible')
-    if (phase === 'offline') setEtat('cache')
-  }, [phase])
+  // Decided during the render that sees the phase change (not in an effect, which runs a frame
+  // later): the welcome screen and the boot's burst of light must land in the very same frame.
+  if (phase !== phasePrec) {
+    setPhasePrec(phase)
+    if (ACCUEIL && phasePrec === 'boot' && phase !== 'boot' && phase !== 'offline') setEtat('visible')
+    else if (phase === 'offline') setEtat('cache')
+  }
 
   const passer = () => setEtat((e) => (e === 'visible' ? 'sortie' : e))
 

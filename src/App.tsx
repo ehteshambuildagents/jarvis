@@ -38,6 +38,7 @@ import { env, PUSH_TO_TALK } from './config'
 import { startRecording } from './lib/historique'
 import { startJobs } from './lib/jobs'
 import { registerActions } from './lib/actions'
+import { waitBoot } from './lib/boot-skip'
 
 /**
  * The conversation.
@@ -765,7 +766,7 @@ export default function App() {
     // status bar, rings, suit schematic, reactor power-up — before the live
     // interface takes over. Kept a touch under the boot cue so the music is
     // still rising as the reactor lands.
-    await new Promise((r) => setTimeout(r, 9200)) // boot sequence
+    await waitBoot(9200) // boot sequence; a click or a key (Boot.tsx) cuts it short
     await warming
     store.getState().setConnected(connectedLabels())
     store.getState().setVoice(currentVoiceName())
