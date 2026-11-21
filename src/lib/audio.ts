@@ -10,28 +10,39 @@ let analyser: AnalyserNode | null = null
 let buf: Uint8Array | null = null
 
 /**
- * Whether the browser already lets this page use the microphone, WITHOUT opening it.
- * Opening the device can take many seconds on some machines (and freezes the page meanwhile);
- * asking the permission state is instant.
+ * Times a slow microphone step, and says whether the PAGE froze while it ran (a timer that
+ * should tick every 50 ms and did not). Quiet when everything is fast; a slow step is logged as a
+ * warning, which the dev server forwards to its terminal: the only way to see what a real machine does.
  */
-export async function permissionMicro(): Promise<'granted' | 'denied' | 'prompt' | 'inconnue'> {
+async function mesure<T>(nom: string, travail: () => Promise<T> | T): Promise<T> {
+  const debut = performance.now()
+  let dernier = debut
+  let pireTrou = 0
+  const battement = setInterval(() => {
+    const n = performance.now()
+    pireTrou = Math.max(pireTrou, n - dernier)
+    dernier = n
+  }, 50)
   try {
-    const r = await navigator.permissions.query({ name: 'microphone' as PermissionName })
-    return r.state
-  } catch {
-    return 'inconnue'
+    return await travail()
+  } finally {
+    clearInterval(battement)
+    const ms = Math.round(performance.now() - debut)
+    if (ms > 800) console.warn(`[jarvis] micro : ${nom} — ${ms} ms, page figée au plus ${Math.round(pireTrou)} ms d'affilée`)
   }
 }
 
 export async function getMic(): Promise<MediaStream> {
   if (stream) return stream
-  stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-  })
+  stream = await mesure('getUserMedia', () =>
+    navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    }),
+  )
   return stream
 }
 
@@ -60,7 +71,7 @@ export function setMicEnabled(on: boolean): void {
 export async function startAnalyser(): Promise<void> {
   if (analyser) return
   const s = await getMic()
-  ctx = new AudioContext()
+  ctx = await mesure('création de l’AudioContext', () => new AudioContext())
   const src = ctx.createMediaStreamSource(s)
   analyser = ctx.createAnalyser()
   analyser.fftSize = 512

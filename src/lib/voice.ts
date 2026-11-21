@@ -1,5 +1,5 @@
 import { BRIDGE_HTTP_URL } from '../config'
-import { getMic, permissionMicro, releaseMic, setMicEnabled, startAnalyser } from './audio'
+import { getMic, releaseMic, setMicEnabled, startAnalyser } from './audio'
 import { speakingNow, speakingSince } from './tts'
 import { startVad, type Vad } from './vad'
 import { caps } from './capabilities'
@@ -407,14 +407,8 @@ if (typeof window !== 'undefined') {
  */
 export async function startVoice(h: VoiceHandlers, opts: VoiceOptions = {}): Promise<Voice> {
   const ptt = !!opts.pushToTalk
-  // Push-to-talk with the browser's own recogniser only ever used the microphone to CHECK the
-  // permission, then let it go again. When the browser already says "granted" that check is
-  // answered by the permission state itself: opening the device for it cost 11 s on the owner's
-  // machine, and froze the page for that long.
-  const permission = ptt && !caps().stt ? await permissionMicro() : 'inconnue'
   try {
-    if (permission === 'denied') throw new DOMException('permission denied', 'NotAllowedError')
-    if (permission !== 'granted') await getMic()
+    await getMic()
   } catch (err) {
     diag.lastError = 'mic'
     h.onError(
@@ -435,7 +429,7 @@ export async function startVoice(h: VoiceHandlers, opts: VoiceOptions = {}): Pro
   const v = startBrowserVoice(h, ptt)
   // The permission was only being checked. The browser recogniser opens its own
   // capture when asked, so the shared stream is let go of right away.
-  if (ptt && permission !== 'granted') releaseMic()
+  if (ptt) releaseMic()
   return v
 }
 

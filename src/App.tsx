@@ -31,9 +31,9 @@ import {
   usingBridge,
   type Msg,
 } from './lib/brain'
-import { startAnalyser, micLevel, permissionMicro } from './lib/audio'
+import { startAnalyser, micLevel } from './lib/audio'
 import { parseAnswer } from './lib/confirm'
-import { caps, probeCapabilities } from './lib/capabilities'
+import { probeCapabilities } from './lib/capabilities'
 import { env, PUSH_TO_TALK } from './config'
 import { startRecording } from './lib/historique'
 import { startJobs } from './lib/jobs'
@@ -786,30 +786,23 @@ export default function App() {
     store.getState().setConnected(connectedLabels())
     store.getState().setVoice(currentVoiceName())
 
-    // Ask the bridge which speech engines exist before the loop starts, so the
-    // first turn already uses ElevenLabs when a key is present and the browser
-    // fallback when it is not — no flag, no reload.
-    await etape('moteurs vocaux', () => probeCapabilities())
-
     // The analyser is what makes the reactor pulse with your voice. It needs a
     // getUserMedia stream; speech recognition does not, and gets its own. So a
     // failure here costs the animation and nothing else — saying "voice input
     // is unavailable" was both alarming and untrue.
-    //
-    // Skipped when nothing would use it: in push-to-talk with the browser's recogniser the stream
-    // is let go of straight after start-up anyway (voice.ts), and opening the device took 11 s on
-    // the owner's machine while the page sat frozen. The permission state answers instantly.
-    const sansMicro = PUSH_TO_TALK && !caps().stt && (await permissionMicro()) === 'granted'
-    if (!sansMicro) {
-      try {
-        await etape('autorisation du micro', () => startAnalyser())
-      } catch {
-        console.warn(
-          '[jarvis] no microphone stream — the reactor will not pulse with your ' +
-            'voice. Speech recognition is unaffected.',
-        )
-      }
+    try {
+      await etape('autorisation du micro', () => startAnalyser())
+    } catch {
+      console.warn(
+        '[jarvis] no microphone stream — the reactor will not pulse with your ' +
+          'voice. Speech recognition is unaffected.',
+      )
     }
+
+    // Ask the bridge which speech engines exist before the loop starts, so the
+    // first turn already uses ElevenLabs when a key is present and the browser
+    // fallback when it is not — no flag, no reload.
+    await etape('moteurs vocaux', () => probeCapabilities())
 
     // One voice loop, started once, running until the page closes.
     voice.current = await etape('démarrage de la voix', () =>
