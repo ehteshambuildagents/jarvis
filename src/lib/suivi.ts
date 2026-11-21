@@ -5,8 +5,9 @@
  * not a backup.
  */
 import { useSyncExternalStore } from 'react'
+import { BRIDGE_HTTP_URL } from '../config'
 import {
-  jourISO, lireChantiers, lireMontant, lireTaches, nettoyer,
+  jourISO, lireChantiers, lireFacturesCsv, lireMontant, lireTaches, nettoyer,
   type Chantier, type Statut, type Tache,
 } from './suivi-calc'
 
@@ -80,6 +81,23 @@ export function importerChantiers(rows: Chantier[]): { ajoutes: number; dejaLa: 
   const pris = neufs.slice(0, place)
   if (pris.length) commit({ ...state, chantiers: [...state.chantiers, ...pris] })
   return { ajoutes: pris.length, dejaLa: rows.length - neufs.length, refuses: neufs.length - pris.length }
+}
+
+/**
+ * At power-up: loads the invoices CSV the bridge is configured with (JARVIS_FACTURES_CSV),
+ * but only while no imported row exists yet. Once imported, rows you delete stay deleted;
+ * new invoices come in with the IMPORTER button.
+ */
+export async function chargerFacturesDuPont(): Promise<'deja' | 'absent' | { ajoutes: number }> {
+  if (state.chantiers.some((c) => c.id.startsWith('csv:'))) return 'deja'
+  try {
+    const r = await fetch(`${BRIDGE_HTTP_URL}/suivi/factures`, { cache: 'no-store' })
+    if (!r.ok) return 'absent'
+    const { chantiers } = lireFacturesCsv(await r.text())
+    return { ajoutes: importerChantiers(chantiers).ajoutes }
+  } catch {
+    return 'absent'
+  }
 }
 
 /** A status change restarts the clock: the "date" is the day it happened. */

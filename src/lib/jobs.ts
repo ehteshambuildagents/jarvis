@@ -10,6 +10,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import { BRIDGE_HTTP_URL } from '../config'
+import { chargerFacturesDuPont } from './suivi'
 
 export type Agenda = {
   events: { start: string | null; end: string | null; allDay: boolean; title: string; location: string | null }[]
@@ -129,6 +130,7 @@ let started = false
 export function startJobs() {
   if (started) return
   started = true
+  void chargerFacturesDuPont()
   for (const name of NAMES) {
     let retries = 0
     const attempt = async () => {

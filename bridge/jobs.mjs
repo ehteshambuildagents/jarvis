@@ -18,6 +18,7 @@
  *    turn into a stream of model calls.
  */
 import { homedir } from 'node:os'
+import { readFile, stat } from 'node:fs/promises'
 
 export const JOB_NAMES = ['site', 'agenda', 'devis', 'visibilite']
 
@@ -436,5 +437,30 @@ export function jobsRoute(jobs, { allowNoOrigin = false } = {}) {
     res.writeHead(200, { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' })
     res.end(JSON.stringify(out))
     return true
+  }
+}
+
+/**
+ * `GET /suivi/factures`: hands the page the invoices CSV named by JARVIS_FACTURES_CSV,
+ * and nothing else. One fixed file, read-only, 1 MB at most, same Origin rule as the jobs.
+ */
+export function facturesRoute({ path, allowNoOrigin = false, readFileImpl = readFile, statImpl = stat } = {}) {
+  return async (req, res, cors) => {
+    if (req.method !== 'GET' || req.url?.split('?')[0] !== '/suivi/factures') return false
+    const fin = (code, body = '', type = 'text/plain') => {
+      res.writeHead(code, { ...cors, 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store' })
+      res.end(body)
+      return true
+    }
+    if (!req.headers?.origin && !allowNoOrigin) return fin(403, 'origin required')
+    if (!path) return fin(404, 'non configuré')
+    try {
+      const st = await statImpl(path)
+      if (!st.isFile()) return fin(404, 'introuvable')
+      if (st.size > 1_000_000) return fin(413, 'trop gros')
+      return fin(200, await readFileImpl(path, 'utf8'), 'text/csv')
+    } catch {
+      return fin(404, 'introuvable')
+    }
   }
 }

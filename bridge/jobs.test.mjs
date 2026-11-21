@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   toolAllowed, extractJson, clean, normalizeAgenda, normalizeDevis, normalizeVisibilite,
-  checkSite, createJobs, jobsRoute, makeAgentRunner, TTL_MS, ERROR_TTL_MS, MIN_REFRESH_MS,
+  checkSite, createJobs, facturesRoute, jobsRoute, makeAgentRunner, TTL_MS, ERROR_TTL_MS, MIN_REFRESH_MS,
 } from './jobs.mjs'
 
 // ------------------------------------------------------------ tool gates
@@ -285,4 +285,22 @@ test('sécurité : POST /job sans en-tête Origin est refusé (sauf JARVIS_ALLOW
   const avec = Object.assign(fakeReq('POST', '/job/agenda', '{}'), { headers: { origin: 'http://localhost:5173' } })
   const r2 = fakeRes(); await jobsRoute(jobs)(avec, r2, {}); assert.equal(r2.code, 200); assert.equal(called, 1)
   const r3 = fakeRes(); await jobsRoute(jobs, { allowNoOrigin: true })(Object.assign(fakeReq('POST', '/job/agenda', '{}'), { headers: {} }), r3, {}); assert.equal(r3.code, 200)
+})
+
+// ------------------------------------------------------- CSV des factures
+test('factures : sert uniquement le fichier configuré, avec Origin, borné', async () => {
+  const csv = 'Client;Type;Ref;Montant;Fichier\n'
+  const get = (url, headers = { origin: 'http://localhost:5173' }, opts = {}) => {
+    const req = { method: 'GET', url, headers }, res = fakeRes()
+    return facturesRoute({ path: '/x/f.csv', readFileImpl: async () => csv, statImpl: async () => ({ isFile: () => true, size: 100 }), ...opts })(req, res, {}).then((h) => ({ h, res }))
+  }
+  const ok = await get('/suivi/factures'); assert.equal(ok.h, true); assert.equal(ok.res.code, 200); assert.equal(ok.res.body, csv)
+  assert.equal((await get('/suivi/factures', {})).res.code, 403)
+  assert.equal((await get('/suivi/factures', {}, { allowNoOrigin: true })).res.code, 200)
+  assert.equal((await get('/suivi/factures', undefined, { path: '' })).res.code, 404)
+  assert.equal((await get('/suivi/factures', undefined, { statImpl: async () => ({ isFile: () => true, size: 2_000_000 }) })).res.code, 413)
+  assert.equal((await get('/suivi/factures', undefined, { statImpl: async () => { throw new Error('ENOENT') } })).res.code, 404)
+  assert.equal((await get('/suivi/factures?path=/etc/passwd')).res.body, csv)   // le chemin demandé est ignoré
+  assert.equal((await get('/autre')).h, false)
+  assert.equal((await facturesRoute({ path: '/x' })({ method: 'POST', url: '/suivi/factures', headers: {} }, fakeRes(), {})), false)
 })

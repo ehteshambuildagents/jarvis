@@ -21,7 +21,7 @@ import { displayServer } from './panels.mjs'
 import { uiServer } from './ui.mjs'
 import { chromeAvailable, chromeServer } from './chrome.mjs'
 import { visionServer } from './vision.mjs'
-import { checkSite, createJobs, jobsRoute, makeAgentRunner } from './jobs.mjs'
+import { checkSite, createJobs, facturesRoute, jobsRoute, makeAgentRunner } from './jobs.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { readFileSync, realpathSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -138,6 +138,8 @@ const jobs = createJobs({
   checkSiteImpl: () => checkSite(SITE_URL),
 })
 const handleJobs = jobsRoute(jobs, { allowNoOrigin: ALLOW_NO_ORIGIN })
+const FACTURES_CSV = (process.env.JARVIS_FACTURES_CSV || '').replace(/^~(?=\/)/, process.env.HOME || '')
+const handleFactures = facturesRoute({ path: FACTURES_CSV, allowNoOrigin: ALLOW_NO_ORIGIN })
 
 /**
  * Both spellings of every renamed built-in are listed on purpose. The SDK
@@ -795,6 +797,7 @@ const handleRequest = async (req, res) => {
   }
 
   if (await handleJobs(req, res, cors)) return
+  if (await handleFactures(req, res, cors)) return
 
   if (req.method === 'GET' && req.url === '/health') {
     // The browser reads this once at boot to decide which voice engine to use.
