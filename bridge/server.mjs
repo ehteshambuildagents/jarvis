@@ -22,6 +22,7 @@ import { uiServer } from './ui.mjs'
 import { chromeAvailable, chromeServer } from './chrome.mjs'
 import { visionServer } from './vision.mjs'
 import { checkSite, createJobs, facturesRoute, jobsRoute, makeAgentRunner } from './jobs.mjs'
+import { creerLampe, lampeRoute } from './lampe.mjs'
 import { createGsc } from './gsc.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { readFileSync, realpathSync } from 'node:fs'
@@ -147,6 +148,11 @@ const jobs = createJobs({
 const handleJobs = jobsRoute(jobs, { allowNoOrigin: ALLOW_NO_ORIGIN })
 const FACTURES_CSV = (process.env.JARVIS_FACTURES_CSV || '').replace(/^~(?=\/)/, process.env.HOME || '')
 const handleFactures = facturesRoute({ path: FACTURES_CSV, allowNoOrigin: ALLOW_NO_ORIGIN })
+// The bulb button: one connected Aigostar client kept for the bridge's whole life (see lampe.mjs). Connecting is
+// started now, in the background, so the first click is already fast; a failure only disables the button.
+const lampe = creerLampe()
+const handleLampe = lampeRoute({ lampe, ecritures: ALLOW_WRITES, allowNoOrigin: ALLOW_NO_ORIGIN })
+void lampe.prechauffer().catch((e) => console.warn(`[jarvis] ampoule : ${e?.message ?? 'indisponible'}`))
 
 /**
  * Both spellings of every renamed built-in are listed on purpose. The SDK
@@ -805,6 +811,7 @@ const handleRequest = async (req, res) => {
 
   if (await handleJobs(req, res, cors)) return
   if (await handleFactures(req, res, cors)) return
+  if (await handleLampe(req, res, cors)) return
 
   if (req.method === 'GET' && req.url === '/health') {
     // The browser reads this once at boot to decide which voice engine to use.

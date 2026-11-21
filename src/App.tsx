@@ -37,6 +37,7 @@ import { probeCapabilities } from './lib/capabilities'
 import { env, PUSH_TO_TALK } from './config'
 import { startRecording } from './lib/historique'
 import { startJobs } from './lib/jobs'
+import { startLampe } from './lib/lampe'
 import { registerActions } from './lib/actions'
 import { waitBoot } from './lib/boot-skip'
 
@@ -566,6 +567,7 @@ export default function App() {
     // The dashboard's data (agenda, mail, Google, site) loads while the screen boots.
     // Not at page load: opening the page must not ask Claude anything by itself.
     startJobs()
+    startLampe()
 
     try {
       await ignite()

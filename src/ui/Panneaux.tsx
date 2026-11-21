@@ -1,3 +1,4 @@
+import { CarteAmpoule } from './CarteAmpoule'
 import { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { Carte } from './Carte'
@@ -131,6 +132,7 @@ export function Panneaux() {
       <div className="pn-col pn-left">
         <Horloge />
         <CarteAgenda />
+        <CarteAmpoule />
         {ui.chrome.systems && <CarteSystemes />}
       </div>
       <div className="pn-col pn-right">

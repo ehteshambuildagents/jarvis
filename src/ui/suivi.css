@@ -170,3 +170,83 @@ select.pn-input { cursor: pointer; }
 
 @media (max-width: 900px) { .idea-btn { right: 24px; top: 78px; } }
 @media (prefers-reduced-motion: reduce) { .pn-mini.spin { animation: none; } }
+
+/* Bulb switch (CarteAmpoule). */
+.lampe-bouton {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  margin: 2px 0 8px;
+  font: inherit;
+  letter-spacing: 0.18em;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.lampe-bouton:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.lampe-bouton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lampe-bouton:disabled { opacity: 0.45; cursor: not-allowed; }
+.lampe-bouton.on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.lampe-bouton.occupe { opacity: 0.7; cursor: progress; }
+.lampe-pastille {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  flex: none;
+}
+.lampe-bouton.on .lampe-pastille {
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+}
+.lampe-mot { flex: 1; text-align: left; }
+
+/* White-temperature bar (Temperature in CarteAmpoule). */
+.lampe-temp { margin: 0 0 8px; }
+.lampe-temp.inactive { opacity: 0.45; }
+.lampe-temp-tete { display: flex; justify-content: space-between; letter-spacing: 0.18em; margin-bottom: 6px; font-size: 0.85em; opacity: 0.9; }
+.lampe-temp-tete output { letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+.lampe-curseur {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  margin: 6px 0 0;
+  border-radius: 3px;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  outline-offset: 6px;
+}
+.lampe-curseur:disabled { cursor: not-allowed; }
+.lampe-curseur:focus-visible { outline: 2px solid var(--accent); }
+.lampe-curseur::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 18px;
+  border-radius: 2px;
+  background: #0b1418;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.lampe-curseur::-moz-range-thumb {
+  width: 10px;
+  height: 14px;
+  border-radius: 2px;
+  background: #0b1418;
+  border: 2px solid var(--accent);
+}
+.lampe-graduation { position: relative; height: 26px; margin: 2px 7px 0; font-size: 0.7em; letter-spacing: 0.04em; opacity: 0.75; }
+.lampe-graduation span { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.lampe-graduation i { width: 1px; height: 5px; background: var(--accent); opacity: 0.8; }
+
+/* Warm to cool, the way the light itself goes. */
+.lampe-curseur.blanc { background: linear-gradient(90deg, #ff9a3c 0%, #ffd9a8 30%, #ffffff 55%, #c3dbff 80%, #86b6ff 100%); }
+/* Dim to full. */
+.lampe-curseur.puissance { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, #0b1418) 0%, var(--accent) 100%); }
