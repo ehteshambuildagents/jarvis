@@ -47,17 +47,17 @@ const SUPERMETRICS_READ = new Set([
 
 const RULES = {
   agenda: {
-    server: /calendar/i,
+    server: /^claude_ai_Google_Calendar$/,
     allow: /^(list|get|search|find|read|query|free|check)/i,
     deny: /(create|update|delete|remove|insert|move|patch|respond|accept|decline|tentative|quick|add|send|write|import|rsvp|clear|set_|modify)/i,
   },
   devis: {
-    server: /gmail/i,
+    server: /^claude_ai_Gmail$/,
     allow: /^(search|list|get|read)/i,
     // « label » seul est refusé quand il ouvre le nom (label_thread) : list_labels est une lecture.
     deny: /(send|draft|create|delete|trash|untrash|modify|forward|reply|archive|mark|move|import|insert|batch|spam|unsubscribe|star)|^(un)?label/i,
   },
-  visibilite: { server: /supermetrics/i, exact: SUPERMETRICS_READ },
+  visibilite: { server: /^claude_ai_Supermetrics_Marketing_Analytics$/, exact: SUPERMETRICS_READ },
 }
 
 /**
@@ -268,7 +268,7 @@ export function makeAgentRunner({ query, model, fallbackModel, home = homedir(),
         const t0 = Date.now()
         while (session && typeof session.mcpServerStatus === 'function' && Date.now() - t0 < READY_MS) {
           try {
-            const mine = (await session.mcpServerStatus()).filter((s) => wanted.test(s.name))
+            const mine = (await session.mcpServerStatus()).filter((s) => wanted.test(String(s.name ?? '').replace(/[^A-Za-z0-9]+/g, '_')))
             if (mine.some((s) => s.status === 'connected')) { connector = 'connecté'; break }
             const bad = mine.find((s) => s.status === 'needs-auth' || s.status === 'failed')
             if (bad) { connector = bad.status; break }
@@ -369,8 +369,12 @@ export function createJobs({ runAgent, checkSiteImpl, now = Date.now, log = cons
     if (s.running) return s.running
     const t = now()
     if (!refresh && s.value && t - s.value.at < TTL_MS[name]) return { ...s.value, cached: true }
-    if (!refresh && !s.value && s.err && t - s.err.at < ERROR_TTL_MS) return { ...s.err, cached: true }
-    if (refresh && s.value && t - s.started < MIN_REFRESH_MS) return { ...s.value, cached: true, throttled: true }
+    // A failure is remembered even when a refresh is asked for: no burst of paid calls.
+    if (!s.value && s.err && t - s.err.at < ERROR_TTL_MS) return { ...s.err, cached: true, throttled: refresh }
+    // Floor between two runs, whether or not a good result is cached yet.
+    if (refresh && s.started && t - s.started < MIN_REFRESH_MS) {
+      return s.value ? { ...s.value, cached: true, throttled: true } : { ...(s.err ?? { ok: false, at: t, error: 'en attente' }), cached: true, throttled: true }
+    }
 
     s.started = t
     s.running = (async () => {
@@ -399,9 +403,18 @@ export function createJobs({ runAgent, checkSiteImpl, now = Date.now, log = cons
  * content type is not a "simple" request, so a browser makes any other website
  * pass the bridge's origin check first. Returns true when it handled the request.
  */
-export function jobsRoute(jobs) {
+export function jobsRoute(jobs, { allowNoOrigin = false } = {}) {
   return async (req, res, cors) => {
     if (req.method !== 'POST' || !req.url?.startsWith('/job/')) return false
+    // The page always sends an Origin on this cross-origin POST. A request without one
+    // is a script or another program on this machine: it may not spend the account's
+    // connectors unless JARVIS_ALLOW_NO_ORIGIN=1 says so. (Foreign origins are refused
+    // earlier, in server.mjs.)
+    if (!req.headers?.origin && !allowNoOrigin) {
+      res.writeHead(403, { ...cors, 'content-type': 'text/plain' })
+      res.end('origin required')
+      return true
+    }
     const name = req.url.slice('/job/'.length).split('?')[0]
     if (!JOB_NAMES.includes(name)) {
       res.writeHead(404, cors)

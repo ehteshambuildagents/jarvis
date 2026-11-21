@@ -153,7 +153,7 @@ test('la tâche « site » n\'utilise jamais l\'agent', async () => {
 })
 
 // ---------------------------------------------------------------- route
-const fakeReq = (method, url, body = '') => Object.assign((async function* () { if (body) yield body })(), { method, url })
+const fakeReq = (method, url, body = '') => Object.assign((async function* () { if (body) yield body })(), { method, url, headers: { origin: 'http://localhost:5173' } })
 const fakeRes = () => { const r = { code: 0, headers: null, body: '' }; r.writeHead = (c, h) => { r.code = c; r.headers = h }; r.end = (b = '') => { r.body = b }; return r }
 
 test('route : POST /job/<nom> répond en JSON, le reste n\'est pas traité', async () => {
@@ -252,4 +252,37 @@ test('agent : connecteur à autoriser ou en échec = message précis, sans quest
     }
     await assert.rejects(() => makeAgentRunner({ query, model: 'm', log: silent })('agenda'), msg)
   }
+})
+
+// ------------------------------------------- revue de sécurité (reproductions)
+test('sécurité : un connecteur au nom approchant n\'est pas accepté (nom exact exigé)', () => {
+  for (const [kind, name] of [
+    ['agenda', 'mcp__evil_calendar__list_events'],
+    ['agenda', 'mcp__claude_ai_Google_Calendar_Clone__list_events'],
+    ['devis', 'mcp__not_gmail_at_all__search_threads'],
+    ['devis', 'mcp__claude_ai_Gmail_Pirate__search_threads'],
+    ['visibilite', 'mcp__fake_supermetrics__data_query'],
+  ]) assert.equal(toolAllowed(kind, name), false, name)
+})
+
+test('sécurité : un rafraîchissement ne contourne pas la limite quand il n\'y a pas encore de résultat', async () => {
+  let t = 20_000_000, runs = 0
+  const jobs = createJobs({ runAgent: async () => { runs++; throw new Error('connecteur absent') }, checkSiteImpl: async () => ({}), now: () => t, log: silent })
+  await jobs.get('agenda')                         // échec, rien en cache
+  for (let i = 0; i < 5; i++) { t += 1_000; await jobs.get('agenda', { refresh: true }) }
+  assert.equal(runs, 1)                            // 5 « refresh » en 5 s : aucun nouvel appel payant
+  t += ERROR_TTL_MS; await jobs.get('agenda', { refresh: true })
+  assert.equal(runs, 2)                            // puis on réessaie normalement
+})
+
+test('sécurité : POST /job sans en-tête Origin est refusé (sauf JARVIS_ALLOW_NO_ORIGIN)', async () => {
+  let called = 0
+  const jobs = { get: async () => { called++; return { ok: true, at: 1, data: {} } } }
+  const sans = Object.assign(fakeReq('POST', '/job/agenda', '{}'), { headers: {} })
+  const r = fakeRes()
+  assert.equal(await jobsRoute(jobs)(sans, r, {}), true)
+  assert.equal(r.code, 403); assert.equal(called, 0)
+  const avec = Object.assign(fakeReq('POST', '/job/agenda', '{}'), { headers: { origin: 'http://localhost:5173' } })
+  const r2 = fakeRes(); await jobsRoute(jobs)(avec, r2, {}); assert.equal(r2.code, 200); assert.equal(called, 1)
+  const r3 = fakeRes(); await jobsRoute(jobs, { allowNoOrigin: true })(Object.assign(fakeReq('POST', '/job/agenda', '{}'), { headers: {} }), r3, {}); assert.equal(r3.code, 200)
 })

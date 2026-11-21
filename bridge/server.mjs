@@ -137,7 +137,7 @@ const jobs = createJobs({
   runAgent: makeAgentRunner({ query, model: JOB_MODEL, fallbackModel: MODEL }),
   checkSiteImpl: () => checkSite(SITE_URL),
 })
-const handleJobs = jobsRoute(jobs)
+const handleJobs = jobsRoute(jobs, { allowNoOrigin: ALLOW_NO_ORIGIN })
 
 /**
  * Both spellings of every renamed built-in are listed on purpose. The SDK
