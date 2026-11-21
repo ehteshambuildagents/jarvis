@@ -109,22 +109,41 @@ test('salutation, nettoyage, euros', () => {
   assert.match(euros(12450), /12.450.€/)
 })
 
-test('lireFacturesCsv : guillemets, date de la référence, id stable, lignes refusées listées', () => {
+test('lireFacturesCsv : guillemets, HT et date du fichier, id stable, lignes refusées listées', () => {
   const csv = [
-    'Client;Type;Ref;Montant;Fichier',
-    '01 - Mr BOUCHER;FACTURE;FA20260607001;25529.38;Facture finale.pdf',
-    '"44 - Mr GALARD - ""La Galinette""";ACOMPTE;FAC20261014044;6460.01;Acompte 2026.pdf',
-    '9 - X;AVOIR;FA20260101001;10;a.pdf',
-    '9 - X;FACTURE;FA20261301001;10;mois 13.pdf',
-    '9 - X;FACTURE;FA20260607001;10;doublon.pdf',
-    '9 - Y;FACTURE;FA20260102001;abc;m.pdf',
+    'Client;Type;Ref;Montant;Fichier;MontantHT;Date',
+    '01 - Mr BOUCHER;FACTURE;FA20260607001;28082.32;Facture finale.pdf;25529.38;2026-06-09',
+    '"44 - Mr GALARD - ""La Galinette""";ACOMPTE;FAC20261014044;7106.01;Acompte 2026.pdf;6460.01;2026-10-14',
+    '9 - X;AVOIR;FA20260101001;10;a.pdf;;',
+    '9 - X;FACTURE;FA20261301001;10;mois 13.pdf;;',
+    '9 - X;FACTURE;FA20260607001;10;doublon.pdf;;',
+    '9 - Y;FACTURE;FA20260102001;abc;m.pdf;;',
+    '8 - Z;FACTURE;FA20260301008;330;sans ht.pdf;;',
   ].join('\r\n')
   const r = lireFacturesCsv(csv)
   assert.deepEqual(r.chantiers.map((c) => [c.id, c.client, c.objet, c.statut, c.montant, c.date]), [
-    ['csv:FA20260607001', 'Mr BOUCHER', 'Facture finale', 'facture', 25529, '2026-06-07'],
+    ['csv:FA20260607001', 'Mr BOUCHER', 'Facture finale', 'facture', 25529, '2026-06-09'],
     ['csv:FAC20261014044', 'Mr GALARD - "La Galinette"', 'Acompte · Acompte 2026', 'facture', 6460, '2026-10-14'],
+    ['csv:FA20260301008', 'Z', 'sans ht', 'facture', 330, '2026-03-01'],
   ])
   assert.deepEqual(r.ignorees.map((x) => x.ligne), [4, 5, 6, 7])
-  assert.equal(lireFacturesCsv(csv, false).chantiers.length, 1)
-  assert.equal(lireChantiers(r.chantiers).length, 2) // what we store survives the loader
+  assert.equal(r.sansHt, 1)                                  // le TTC est repris tel quel, et compté
+  assert.equal(lireFacturesCsv(csv, 'aucun').chantiers.length, 2)
+  assert.equal(lireChantiers(r.chantiers).length, 3)         // ce qu'on stocke survit au chargeur
+})
+
+test('lireFacturesCsv : un acompte ne compte que tant que le client n\'a pas de facture finale', () => {
+  const csv = [
+    'Client;Type;Ref;Montant;Fichier;MontantHT;Date',
+    '5 - Dupont;ACOMPTE;FAC20260301005;110;acompte.pdf;100;2026-03-01',    // finale plus tard : couvert
+    '5 - Dupont;FACTURE;FA20260401005;550;finale.pdf;500;2026-04-01',
+    '6 - Martin;ACOMPTE;FAC20260501006;220;acompte.pdf;200;2026-05-01',    // pas de finale : compte
+    '7 - Durand;FACTURE;FA20260201007;330;ancienne.pdf;300;2026-02-01',
+    '7 - Durand;ACOMPTE;FAC20260601007;110;nouveau chantier.pdf;100;2026-06-01', // finale AVANT : compte
+  ].join('\n')
+  const r = lireFacturesCsv(csv)
+  assert.deepEqual(r.chantiers.map((c) => c.id), ['csv:FA20260401005', 'csv:FAC20260501006', 'csv:FA20260201007', 'csv:FAC20260601007'])
+  assert.match(r.ignorees[0].raison, /couvert par la facture finale de Dupont/)
+  assert.equal(lireFacturesCsv(csv, 'tous').chantiers.length, 5)
+  assert.equal(chiffres(r.chantiers, '2026-11-21').caAnnee, 500 + 200 + 300 + 100)
 })

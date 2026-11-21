@@ -139,11 +139,13 @@ export function salutation(heure: number): string {
 }
 
 /**
- * Default for the CSV import: deposit invoices (ACOMPTE) count in the turnover,
- * like final invoices. If the final invoices already include the deposit, turn
- * this off: deposits are then skipped. Not verified against the real invoices.
+ * How deposit invoices (ACOMPTE) count in the turnover. A final invoice repeats the
+ * whole job and only subtracts the deposit on its "amount to pay" line, so counting both
+ * counts the deposit twice. Default: a deposit counts only while the same client has no
+ * final invoice dated the same day or later. (Approximate when one client has several jobs.)
  */
-export const ACOMPTES_DANS_CA = true
+export type ModeAcomptes = 'si-pas-de-finale' | 'tous' | 'aucun'
+export const MODE_ACOMPTES: ModeAcomptes = 'si-pas-de-finale'
 
 /** Split one `;`-separated line, honouring "double quotes" ("" is a quote). */
 function decouperLigne(ligne: string): string[] {
@@ -164,47 +166,69 @@ function decouperLigne(ligne: string): string[] {
   return out
 }
 
-export type ImportCsv = { chantiers: Chantier[]; ignorees: { ligne: number; raison: string }[] }
+export type ImportCsv = {
+  chantiers: Chantier[]
+  ignorees: { ligne: number; raison: string }[]
+  /** Rows imported with the amount of the "Montant" column (tax included) because no HT was given. */
+  sansHt: number
+}
 
 /**
- * Invoices CSV "Client;Type;Ref;Montant;Fichier". The day is read from the
- * reference (FA20260607001 → 2026-06-07). Each row gets the stable id `csv:<ref>`
- * so importing the same file twice adds nothing. Rows that cannot be read are
- * listed, never guessed.
+ * Invoices CSV "Client;Type;Ref;Montant;Fichier[;MontantHT;Date]" (scripts/factures-ht.py
+ * adds the last two). Amounts are HT when the MontantHT column holds a value, otherwise the
+ * "Montant" column is used as is and the row is counted in `sansHt`. The day is the Date
+ * column, else the one inside the reference (FA20260607001 → 2026-06-07). Each row gets the
+ * stable id `csv:<ref>`, so importing the same file twice adds nothing. Rows that cannot be
+ * read are listed, never guessed.
  */
-export function lireFacturesCsv(texte: string, acomptesDansCA = ACOMPTES_DANS_CA): ImportCsv {
-  const lignes = texte.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim() !== '')
-  const chantiers: Chantier[] = []
+export function lireFacturesCsv(texte: string, mode: ModeAcomptes = MODE_ACOMPTES): ImportCsv {
+  const lignes = texte.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim() !== '')
+  const entete = decouperLigne(lignes[0] ?? '').map((h) => h.trim().toLowerCase())
+  const colHt = entete.indexOf('montantht')
+  const colDate = entete.indexOf('date')
+  const lus: { c: Chantier; acompte: boolean; ligne: number }[] = []
   const ignorees: ImportCsv['ignorees'] = []
   const vus = new Set<string>()
+  let sansHt = 0
   lignes.forEach((l, i) => {
     if (i === 0) return // header
-    const [client, type, ref, montant, fichier] = decouperLigne(l)
+    const cols = decouperLigne(l)
+    const [client, type, ref, montant, fichier] = cols
     const n = i + 1
     const t = String(type ?? '').trim().toUpperCase()
     if (t !== 'FACTURE' && t !== 'ACOMPTE') return void ignorees.push({ ligne: n, raison: `type inconnu « ${nettoyer(type, 20)} »` })
-    if (t === 'ACOMPTE' && !acomptesDansCA) return void ignorees.push({ ligne: n, raison: 'acompte non compté' })
+    const iso = /^\d{4}-\d{2}-\d{2}$/
     const m = /(\d{4})(\d{2})(\d{2})/.exec(String(ref ?? ''))
-    const date = m ? `${m[1]}-${m[2]}-${m[3]}` : ''
+    const dateCol = colDate >= 0 ? String(cols[colDate] ?? '').trim() : ''
+    const date = iso.test(dateCol) ? dateCol : m ? `${m[1]}-${m[2]}-${m[3]}` : ''
     const d = date ? new Date(`${date}T00:00:00Z`) : null
-    if (!d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return void ignorees.push({ ligne: n, raison: 'date illisible dans la référence' })
+    if (!d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return void ignorees.push({ ligne: n, raison: 'date illisible' })
     const clientNet = nettoyer(String(client ?? '').replace(/^\s*\d+\s*-\s*/, ''), 60)
     const refNet = nettoyer(ref, 40)
-    const brut = Number(String(montant ?? '').replace(',', '.'))
+    const ttc = Number(String(montant ?? '').replace(',', '.'))
+    const htTexte = colHt >= 0 ? String(cols[colHt] ?? '').trim() : ''
+    const ht = htTexte === '' ? NaN : Number(htTexte.replace(',', '.'))
+    const brut = Number.isFinite(ht) && ht >= 0 ? ht : ttc
     if (!clientNet || !refNet || !Number.isFinite(brut) || brut < 0) return void ignorees.push({ ligne: n, raison: 'client, référence ou montant illisible' })
     if (vus.has(refNet)) return void ignorees.push({ ligne: n, raison: `référence en double ${refNet}` })
     vus.add(refNet)
+    if (!(Number.isFinite(ht) && ht >= 0)) sansHt++
     const objet = nettoyer(String(fichier ?? '').replace(/\.pdf$/i, ''), 70)
-    chantiers.push({
-      id: `csv:${refNet}`,
-      client: clientNet,
-      objet: t === 'ACOMPTE' ? nettoyer(`Acompte · ${objet}`, 80) : objet,
-      statut: 'facture',
-      montant: lireMontant(brut),
-      date,
+    lus.push({
+      acompte: t === 'ACOMPTE',
+      ligne: n,
+      c: { id: `csv:${refNet}`, client: clientNet, objet: t === 'ACOMPTE' ? nettoyer(`Acompte · ${objet}`, 80) : objet, statut: 'facture', montant: lireMontant(brut), date },
     })
   })
-  return { chantiers, ignorees }
+  const chantiers: Chantier[] = []
+  for (const { c, acompte, ligne } of lus) {
+    if (acompte && mode === 'aucun') ignorees.push({ ligne, raison: 'acompte non compté' })
+    else if (acompte && mode === 'si-pas-de-finale' && lus.some((x) => !x.acompte && x.c.client === c.client && x.c.date >= c.date))
+      ignorees.push({ ligne, raison: `acompte couvert par la facture finale de ${c.client}` })
+    else chantiers.push(c)
+  }
+  ignorees.sort((a, b) => a.ligne - b.ligne)
+  return { chantiers, ignorees, sansHt }
 }
 
 /** Keep only well-formed rows from stored data: a damaged store must not break the screen. */

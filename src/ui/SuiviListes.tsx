@@ -138,11 +138,12 @@ export function CarteChantiers() {
     if (!f) return
     if (f.size > 1_000_000) return setBilan('Fichier trop gros (1 Mo maximum).')
     try {
-      const { chantiers: lus, ignorees } = lireFacturesCsv(await f.text())
+      const { chantiers: lus, ignorees, sansHt } = lireFacturesCsv(await f.text())
       const r = importerChantiers(lus)
       const parts = [`${r.ajoutes} ajouté${r.ajoutes > 1 ? 's' : ''}`]
       if (r.dejaLa) parts.push(`${r.dejaLa} déjà présent${r.dejaLa > 1 ? 's' : ''}`)
       if (r.refuses) parts.push(`${r.refuses} refusé${r.refuses > 1 ? 's' : ''} (limite atteinte)`)
+      if (sansHt) parts.push(`${sansHt} sans HT (montant TTC repris tel quel)`)
       if (ignorees.length) parts.push(`${ignorees.length} ligne${ignorees.length > 1 ? 's' : ''} ignorée${ignorees.length > 1 ? 's' : ''} : ${ignorees.slice(0, 3).map((x) => `l.${x.ligne} ${x.raison}`).join(' ; ')}`)
       setBilan(`Import : ${parts.join(' · ')}.`)
     } catch {

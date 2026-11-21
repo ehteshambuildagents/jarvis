@@ -83,18 +83,45 @@ export function importerChantiers(rows: Chantier[]): { ajoutes: number; dejaLa: 
   return { ajoutes: pris.length, dejaLa: rows.length - neufs.length, refuses: neufs.length - pris.length }
 }
 
+const KEY_CSV = 'jarvis.suivi.csv.v1'
+
+/** Small, stable fingerprint of a text (not a security hash): tells "same file" from "file changed". */
+function empreinte(t: string): string {
+  let h = 5381
+  for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0
+  return `${t.length}:${h >>> 0}`
+}
+
 /**
- * At power-up: loads the invoices CSV the bridge is configured with (JARVIS_FACTURES_CSV),
- * but only while no imported row exists yet. Once imported, rows you delete stay deleted;
- * new invoices come in with the IMPORTER button.
+ * At power-up: loads the invoices CSV the bridge is configured with (JARVIS_FACTURES_CSV).
+ * Rows that came from that file (id `csv:…`) are replaced as a whole when the file's content
+ * has changed since the last load, and left alone otherwise: a row you delete stays deleted
+ * until the file changes. Rows you typed yourself are never touched.
  */
-export async function chargerFacturesDuPont(): Promise<'deja' | 'absent' | { ajoutes: number }> {
-  if (state.chantiers.some((c) => c.id.startsWith('csv:'))) return 'deja'
+export async function chargerFacturesDuPont(): Promise<'inchange' | 'absent' | { ajoutes: number; retires: number }> {
   try {
     const r = await fetch(`${BRIDGE_HTTP_URL}/suivi/factures`, { cache: 'no-store' })
     if (!r.ok) return 'absent'
-    const { chantiers } = lireFacturesCsv(await r.text())
-    return { ajoutes: importerChantiers(chantiers).ajoutes }
+    const texte = await r.text()
+    const sceau = empreinte(texte)
+    let dernier: string | null = null
+    try {
+      dernier = localStorage.getItem(KEY_CSV)
+    } catch {
+      /* storage blocked: treated as "never loaded" */
+    }
+    if (dernier === sceau) return 'inchange'
+    const { chantiers } = lireFacturesCsv(texte)
+    const gardes = state.chantiers.filter((c) => !c.id.startsWith('csv:'))
+    const retires = state.chantiers.length - gardes.length
+    const pris = chantiers.slice(0, Math.max(0, MAX_CHANTIERS - gardes.length))
+    commit({ ...state, chantiers: [...gardes, ...pris] })
+    try {
+      localStorage.setItem(KEY_CSV, sceau)
+    } catch {
+      /* quota or private mode: reloaded next time */
+    }
+    return { ajoutes: pris.length, retires }
   } catch {
     return 'absent'
   }
