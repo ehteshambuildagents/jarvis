@@ -24,6 +24,7 @@ import { visionServer } from './vision.mjs'
 import { checkSite, createJobs, facturesRoute, jobsRoute, makeAgentRunner } from './jobs.mjs'
 import { creerLampe, lampeRoute } from './lampe.mjs'
 import { creerEntreprise, entrepriseRoute } from './entreprise.mjs'
+import { creerNas, nasRoute } from './nas.mjs'
 import { createGsc } from './gsc.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { readFileSync, realpathSync } from 'node:fs'
@@ -155,6 +156,8 @@ const lampe = creerLampe()
 const handleLampe = lampeRoute({ lampe, ecritures: ALLOW_WRITES, allowNoOrigin: ALLOW_NO_ORIGIN })
 // « Vérifier un client » : read-only lookups in public registers (see entreprise.mjs).
 const handleEntreprise = entrepriseRoute({ entreprise: creerEntreprise(), allowNoOrigin: ALLOW_NO_ORIGIN })
+// The NAS card: reachability, volumes, disks (see nas.mjs, and JARVIS_NAS_HOST / JARVIS_NAS_CERT).
+const handleNas = nasRoute({ nas: creerNas(), allowNoOrigin: ALLOW_NO_ORIGIN })
 void lampe.prechauffer().catch((e) => console.warn(`[jarvis] ampoule : ${e?.message ?? 'indisponible'}`))
 
 /**
@@ -816,6 +819,7 @@ const handleRequest = async (req, res) => {
   if (await handleFactures(req, res, cors)) return
   if (await handleLampe(req, res, cors)) return
   if (await handleEntreprise(req, res, cors)) return
+  if (await handleNas(req, res, cors)) return
 
   if (req.method === 'GET' && req.url === '/health') {
     // The browser reads this once at boot to decide which voice engine to use.

@@ -274,3 +274,19 @@ select.pn-input { cursor: pointer; }
 .vc-annonces a { color: var(--accent); }
 .vc-date { font-variant-numeric: tabular-nums; opacity: 0.85; }
 .vc-source { font-size: 0.85em; margin-top: 8px; }
+
+/* NAS card (CarteNas). */
+.nas-etat { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; letter-spacing: 0.12em; }
+.nas-point { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; }
+.nas-etat.normal { color: #8ff0b4; }
+.nas-etat.attention { color: #ffc46b; }
+.nas-etat.alerte { color: #ff8f8f; }
+.nas-ligne { display: flex; justify-content: space-between; gap: 8px; line-height: 1.6; }
+.nas-ligne span:last-child { opacity: 0.75; text-align: right; }
+.nas-mauvais { color: #ff8f8f; }
+.nas-volume { margin-bottom: 6px; }
+.nas-jauge { height: 5px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.nas-jauge span { display: block; height: 100%; background: var(--accent); }
+.nas-jauge span.plein { background: #ffab33; }
+.nas-actions { display: flex; gap: 8px; margin-top: 8px; }
+.nas-actions a { text-decoration: none; }
