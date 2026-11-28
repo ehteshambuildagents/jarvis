@@ -250,3 +250,27 @@ select.pn-input { cursor: pointer; }
 .lampe-curseur.blanc { background: linear-gradient(90deg, #ff9a3c 0%, #ffd9a8 30%, #ffffff 55%, #c3dbff 80%, #86b6ff 100%); }
 /* Dim to full. */
 .lampe-curseur.puissance { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, #0b1418) 0%, var(--accent) 100%); }
+
+/* « Vérifier un client » (CarteClient). */
+.vc-form { display: flex; gap: 8px; margin-bottom: 8px; }
+.vc-form .pn-input { flex: 1; min-width: 0; }
+.vc-resultats, .vc-annonces { list-style: none; margin: 0 0 8px; padding: 0; }
+.vc-resultats button {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; font: inherit; color: inherit;
+  background: none; border: 0; border-left: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  padding: 5px 8px; margin-bottom: 4px; cursor: pointer;
+}
+.vc-resultats button:hover, .vc-resultats button:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); border-left-color: var(--accent); }
+.vc-resultats span, .vc-detail { opacity: 0.7; }
+.vc-verdict { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid; }
+.vc-verdict strong { letter-spacing: 0.16em; }
+.vc-verdict.rouge { color: #ff8f8f; border-color: #ff6b6b; background: rgba(255, 80, 80, 0.12); }
+.vc-verdict.orange { color: #ffc46b; border-color: #ffab33; background: rgba(255, 171, 51, 0.12); }
+.vc-verdict.ok { color: #8ff0b4; border-color: rgba(120, 230, 160, 0.6); background: rgba(80, 220, 130, 0.08); }
+.vc-verdict.inconnu { color: #d5d9dd; border-color: rgba(200, 205, 210, 0.5); border-style: dashed; }
+.vc-nom { margin: 0 0 4px; font-weight: 600; }
+.vc-titre { margin: 10px 0 4px; letter-spacing: 0.14em; text-transform: uppercase; font-size: 0.85em; opacity: 0.8; }
+.vc-annonces li { margin-bottom: 4px; line-height: 1.4; }
+.vc-annonces a { color: var(--accent); }
+.vc-date { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.vc-source { font-size: 0.85em; margin-top: 8px; }

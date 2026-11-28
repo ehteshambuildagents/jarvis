@@ -1,4 +1,5 @@
 import { CarteAmpoule } from './CarteAmpoule'
+import { CarteClient } from './CarteClient'
 import { useEffect, useState } from 'react'
 import { useStore } from '../store'
 import { Carte } from './Carte'
@@ -137,6 +138,7 @@ export function Panneaux() {
       </div>
       <div className="pn-col pn-right">
         <CarteChiffres />
+        <CarteClient />
         <CarteTaches />
         <CarteRelances />
         <CarteChantiers />

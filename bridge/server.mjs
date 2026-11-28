@@ -23,6 +23,7 @@ import { chromeAvailable, chromeServer } from './chrome.mjs'
 import { visionServer } from './vision.mjs'
 import { checkSite, createJobs, facturesRoute, jobsRoute, makeAgentRunner } from './jobs.mjs'
 import { creerLampe, lampeRoute } from './lampe.mjs'
+import { creerEntreprise, entrepriseRoute } from './entreprise.mjs'
 import { createGsc } from './gsc.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { readFileSync, realpathSync } from 'node:fs'
@@ -152,6 +153,8 @@ const handleFactures = facturesRoute({ path: FACTURES_CSV, allowNoOrigin: ALLOW_
 // started now, in the background, so the first click is already fast; a failure only disables the button.
 const lampe = creerLampe()
 const handleLampe = lampeRoute({ lampe, ecritures: ALLOW_WRITES, allowNoOrigin: ALLOW_NO_ORIGIN })
+// « Vérifier un client » : read-only lookups in public registers (see entreprise.mjs).
+const handleEntreprise = entrepriseRoute({ entreprise: creerEntreprise(), allowNoOrigin: ALLOW_NO_ORIGIN })
 void lampe.prechauffer().catch((e) => console.warn(`[jarvis] ampoule : ${e?.message ?? 'indisponible'}`))
 
 /**
@@ -812,6 +815,7 @@ const handleRequest = async (req, res) => {
   if (await handleJobs(req, res, cors)) return
   if (await handleFactures(req, res, cors)) return
   if (await handleLampe(req, res, cors)) return
+  if (await handleEntreprise(req, res, cors)) return
 
   if (req.method === 'GET' && req.url === '/health') {
     // The browser reads this once at boot to decide which voice engine to use.
