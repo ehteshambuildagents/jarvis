@@ -21,6 +21,14 @@ end trace
 -- Démarre le serveur s'il ne tourne pas, attend qu'interface ET pont répondent, ouvre la page.
 on demarrer()
 	trace("demarrage demande")
+	-- Si le bridge (8787) tourne mais pas Vite (5173), c'est un zombie : tuer et relancer.
+	if portOuvert(8787) and not portOuvert(5173) then
+		trace("zombie detecte sur 8787 — nettoyage")
+		try
+			do shell script "( for p in 5173 8787; do /usr/sbin/lsof -ti tcp:$p -sTCP:LISTEN | /usr/bin/xargs /bin/kill 2>/dev/null; done; /usr/bin/pkill -f '[s]cripts/start.mjs' ) >/dev/null 2>&1 < /dev/null &"
+		end try
+		delay 1
+	end if
 	if not portOuvert(8787) then
 		-- La liste entière est détachée ( ... ) : sinon son sous-shell garde le tube de l'app et l'app attend le serveur à jamais.
 		do shell script "( cd \"$HOME/Documents/jarvis-cc\" && exec nohup /bin/zsh -lc 'exec npm start -- --writes' ) >> \"$HOME/Library/Logs/JARVIS.log\" 2>&1 < /dev/null &"
