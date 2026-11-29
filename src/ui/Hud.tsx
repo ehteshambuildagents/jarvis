@@ -6,16 +6,20 @@ import { BladeSweep, Blades } from './Blades'
 import { Effects } from './Effects'
 import { Pointer } from './Pointer'
 import { GestureGuide } from './GestureGuide'
+import { Micro } from './Micro'
+import { Panneaux } from './Panneaux'
+import { Galaxie } from './Galaxie'
+import { IDEA_BOX_URL, PUSH_TO_TALK } from '../config'
 
 const statusText: Record<Phase, string> = {
-  offline: 'OFFLINE',
-  boot: 'INITIALISING',
-  dormant: 'STANDBY — SAY “HEY JARVIS”',
-  waking: 'ONLINE',
-  listening: 'LISTENING',
-  thinking: 'PROCESSING',
-  tooling: 'ACCESSING SYSTEMS',
-  speaking: 'RESPONDING',
+  offline: 'HORS LIGNE',
+  boot: 'INITIALISATION',
+  dormant: PUSH_TO_TALK ? 'MICRO COUPÉ — MAINTENEZ MICRO' : 'VEILLE — DITES « HEY JARVIS »',
+  waking: 'EN LIGNE',
+  listening: 'À L’ÉCOUTE',
+  thinking: 'TRAITEMENT',
+  tooling: 'ACCÈS AUX SYSTÈMES',
+  speaking: 'RÉPONSE',
 }
 
 function Corner({ at }: { at: 'tl' | 'tr' | 'bl' | 'br' }) {
@@ -151,14 +155,13 @@ export function Hud() {
   const caption = useStore((s) => s.caption)
   const turns = useStore((s) => s.turns)
   const activeTool = useStore((s) => s.activeTool)
-  const connected = useStore((s) => s.connected)
   const error = useStore((s) => s.error)
-  const level = useStore((s) => s.level)
   const voice = useStore((s) => s.voice)
   const bootNote = useStore((s) => s.bootNote)
   const gestures = useStore((s) => s.gestures)
   const looking = useStore((s) => s.looking)
   const ui = useStore((s) => s.ui)
+  const focusMode = useStore((s) => s.focusMode)
 
   // accentFor folds JARVIS's overrides in over the phase colour, so one
   // variable on the root carries a theme change into every .hud-* rule without
@@ -176,10 +179,17 @@ export function Hud() {
   }, [ui.background])
 
   return (
-    <div className="hud" style={{ ['--accent' as string]: colour }}>
+    <div
+      className={`hud${focusMode ? ' hud-focus' : ''}`}
+      style={{ ['--accent' as string]: colour }}
+    >
       {/* First in the tree on purpose. Everything after it is positioned with
           `z-index: auto`, so paint order is document order and the sweep stays
           behind the transcript and the panels without a z-index war. */}
+      {/* The galaxy sits on the reactor, first in the tree so everything else
+          (panels, transcript, blades) paints over it. FOCUS hides it too. */}
+      {!focusMode && <Galaxie />}
+
       <BladeSweep />
 
       <Corner at="tl" />
@@ -197,7 +207,7 @@ export function Hud() {
         {ui.chrome.brand && (
           <div className="brand">
             <span className="brand-mark">J.A.R.V.I.S.</span>
-            <span className="brand-sub">Just A Rather Very Intelligent System</span>
+            <span className="brand-sub">Un système plutôt très intelligent</span>
           </div>
         )}
 
@@ -213,32 +223,13 @@ export function Hud() {
         </div>
       </header>
 
-      {/* Left rail: which integrations are live */}
-      {ui.chrome.systems && (
-        <aside className="rail rail-left">
-          <div className="rail-title">SYSTEMS</div>
-          {connected.length === 0 && <div className="rail-item dim">none linked</div>}
-          {connected.map((c) => (
-            <div key={c} className="rail-item">
-              <span className="tick" />
-              {c}
-            </div>
-          ))}
-          <div className="rail-item">
-            <span className="tick" />
-            Web
-          </div>
-        </aside>
-      )}
-
-      {/* Right rail: live telemetry, mostly for flavour */}
-      <aside className="rail rail-right">
-        <div className="rail-title">SIGNAL</div>
-        <div className="meter">
-          <div className="meter-fill" style={{ height: `${level * 100}%` }} />
-        </div>
-        <div className="rail-item mono">{(level * 100).toFixed(0).padStart(3, '0')}%</div>
-      </aside>
+      {/* Opens the idea box in a new tab. A plain link: nothing is read from it and
+          nothing in it can be run by JARVIS. */}
+      <a className="idea-btn" href={IDEA_BOX_URL} target="_blank" rel="noopener noreferrer" title="Ouvrir la boîte à idées dans un nouvel onglet">
+        <span className="idea-pt" />
+        BOÎTE À IDÉES
+        <span aria-hidden="true">↗</span>
+      </a>
 
       <AnimatePresence>
         {activeTool && ui.chrome.toolBadge && (
@@ -259,7 +250,7 @@ export function Hud() {
           >
             <span className="tool-kicker">
               <span className="spinner" />
-              accessing
+              accès
             </span>
             <span className="tool-name">{activeTool.replace(/[_-]/g, ' ')}</span>
           </motion.div>
@@ -279,7 +270,7 @@ export function Hud() {
                 exit={{ opacity: 0 }}
                 transition={{ type: 'spring', stiffness: 320, damping: 32 }}
               >
-                <span className="log-who">{t.role === 'user' ? 'YOU' : 'JARVIS'}</span>
+                <span className="log-who">{t.role === 'user' ? 'VOUS' : 'JARVIS'}</span>
                 {/* Only his half decodes. What the user said was never
                     transmitted from anywhere — dressing it up as machine
                     output would be a lie about where the words came from. */}
@@ -316,17 +307,32 @@ export function Hud() {
 
       {error && <div className="error">{error}</div>}
 
-      <footer className="hud-bottom">
-        <span className="hint">
-          say <b>“hey jarvis”</b> · <kbd>Space</kbd> to talk · <kbd>G</kbd> hands
-          {voice && (
-            <>
-              {' · '}
-              <kbd>V</kbd> voice: {voice.replace(/\(.*?\)/g, '').trim()}
-            </>
-          )}
-        </span>
-      </footer>
+      {/* The permanent panels. FOCUS (F) hides them; the MICRO button stays. */}
+      {!focusMode && <Panneaux />}
+      <Micro />
+
+      {!focusMode && (
+        <footer className="hud-bottom">
+          <span className="hint">
+            {PUSH_TO_TALK ? (
+              <>
+                maintenez <kbd>Micro</kbd>, <kbd>Espace</kbd> ou <kbd>⌘</kbd> pour parler · relâchez pour couper
+              </>
+            ) : (
+              <>
+                dites <b>« hey jarvis »</b> · <kbd>Espace</kbd> pour parler
+              </>
+            )}{' '}
+            · <kbd>G</kbd> mains · <kbd>F</kbd> focus
+            {voice && (
+              <>
+                {' · '}
+                <kbd>V</kbd> voix : {voice.replace(/\(.*?\)/g, '').trim()}
+              </>
+            )}
+          </span>
+        </footer>
+      )}
 
       {/* Last, so a flash or a tear reads as being on the glass rather than
           underneath the chrome. It is pointer-events: none and unmounts the
@@ -338,7 +344,7 @@ export function Hud() {
       <Pointer />
       {(gestures || looking) && (
         <div className="hands-live">
-          {looking ? `LOOKING — ${looking.toUpperCase()}` : 'CAMERA ON · G TO STOP'}
+          {looking ? `REGARDE — ${looking.toUpperCase()}` : 'CAMÉRA ACTIVE · G POUR ARRÊTER'}
         </div>
       )}
       <GestureGuide live={gestures} />

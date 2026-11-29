@@ -9,22 +9,69 @@ let ctx: AudioContext | null = null
 let analyser: AnalyserNode | null = null
 let buf: Uint8Array | null = null
 
+/**
+ * Times a slow microphone step, and says whether the PAGE froze while it ran (a timer that
+ * should tick every 50 ms and did not). Quiet when everything is fast; a slow step is logged as a
+ * warning, which the dev server forwards to its terminal: the only way to see what a real machine does.
+ */
+async function mesure<T>(nom: string, travail: () => Promise<T> | T): Promise<T> {
+  const debut = performance.now()
+  let dernier = debut
+  let pireTrou = 0
+  const battement = setInterval(() => {
+    const n = performance.now()
+    pireTrou = Math.max(pireTrou, n - dernier)
+    dernier = n
+  }, 50)
+  try {
+    return await travail()
+  } finally {
+    clearInterval(battement)
+    const ms = Math.round(performance.now() - debut)
+    if (ms > 800) console.warn(`[jarvis] micro : ${nom} — ${ms} ms, page figée au plus ${Math.round(pireTrou)} ms d'affilée`)
+  }
+}
+
 export async function getMic(): Promise<MediaStream> {
   if (stream) return stream
-  stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-  })
+  stream = await mesure('getUserMedia', () =>
+    navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    }),
+  )
   return stream
+}
+
+/**
+ * Really let go of the microphone: stop the tracks (the browser's recording
+ * indicator goes out) and tear the analyser down. The next getMic() asks again;
+ * the permission is already granted, so it is quick and silent.
+ */
+export function releaseMic(): void {
+  stream?.getTracks().forEach((t) => t.stop())
+  stream = null
+  void ctx?.close().catch(() => {})
+  ctx = null
+  analyser = null
+  buf = null
+}
+
+/** Mute or unmute the shared stream without releasing it (for engines that
+ *  keep a reference to the stream, like the voice-activity detector). */
+export function setMicEnabled(on: boolean): void {
+  stream?.getAudioTracks().forEach((t) => {
+    t.enabled = on
+  })
 }
 
 export async function startAnalyser(): Promise<void> {
   if (analyser) return
   const s = await getMic()
-  ctx = new AudioContext()
+  ctx = await mesure('création de l’AudioContext', () => new AudioContext())
   const src = ctx.createMediaStreamSource(s)
   analyser = ctx.createAnalyser()
   analyser.fftSize = 512

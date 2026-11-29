@@ -35,6 +35,9 @@ type Frame = {
   seconds?: number
   when?: string
   servers?: Array<string | { name?: string }>
+  tool?: string
+  level?: string
+  action?: string
 }
 
 /** Every question gets an id so its answer can be told from anyone else's. */
@@ -81,6 +84,19 @@ export type CaptureResult = { data?: string; mimeType?: string; error?: string }
 let onCapture: ((req: CaptureRequest) => Promise<CaptureResult>) | null = null
 export function watchCapture(fn: (req: CaptureRequest) => Promise<CaptureResult>) {
   onCapture = fn
+}
+
+/**
+ * The bridge asking for a spoken yes before it lets a tool run (N2/N3).
+ * Same request/reply shape as the camera: answered against the request's id,
+ * and always answered — a missing reply is a refusal on the other side.
+ */
+export type ConfirmRequest = { tool: string; level: 'N2' | 'N3'; action: string }
+export type ConfirmResult = { ok: boolean; always: boolean }
+
+let onConfirm: ((req: ConfirmRequest) => Promise<ConfirmResult>) | null = null
+export function watchConfirm(fn: (req: ConfirmRequest) => Promise<ConfirmResult>) {
+  onConfirm = fn
 }
 
 /** Blades arrive the same way panels do — pushed mid-turn, so the article is
@@ -202,6 +218,25 @@ function dispatch(ws: WebSocket) {
         })
           .then(reply)
           .catch((err) => reply({ error: String(err?.message ?? err) }))
+      }
+    } else if (msg.type === 'confirm' && msg.id) {
+      const id = msg.id
+      const reply = (payload: ConfirmResult) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'reply', id, ...payload }))
+        }
+      }
+      const refuse = { ok: false, always: false }
+      if (!onConfirm) {
+        reply(refuse)
+      } else {
+        onConfirm({
+          tool: msg.tool ?? '',
+          level: msg.level === 'N2' ? 'N2' : 'N3',
+          action: msg.action ?? '',
+        })
+          .then(reply)
+          .catch(() => reply(refuse))
       }
     } else if (msg.type === 'ui' && msg.op) {
       // A `ui` frame with no args is normal — reset and clear take none — so an

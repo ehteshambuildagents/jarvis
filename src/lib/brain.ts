@@ -84,6 +84,13 @@ export function watchCapture(
   if (usingBridge) bridge.watchCapture(fn)
 }
 
+/** A spoken yes/no asked by the bridge before it runs an N2/N3 tool. */
+export function watchConfirm(
+  fn: (req: bridge.ConfirmRequest) => Promise<bridge.ConfirmResult>,
+): void {
+  if (usingBridge) bridge.watchConfirm(fn)
+}
+
 /**
  * Barge-in. Stops the answer on both paths and settles whatever `ask()` call
  * is outstanding, so the caller's await always returns — on the bridge by

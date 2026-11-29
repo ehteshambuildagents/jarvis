@@ -17,11 +17,11 @@ import { diag } from '../lib/hands'
  */
 
 const MOVES: { gesture: string; hand: string; does: string }[] = [
-  { gesture: 'point', hand: '☝', does: 'move the cursor' },
-  { gesture: 'pinch', hand: '🤏', does: 'grab a blade · move it · press' },
-  { gesture: 'open', hand: '🖐', does: 'let go' },
-  { gesture: 'peace', hand: '✌', does: 'two fingers up-down to scroll' },
-  { gesture: 'frame', hand: '📐', does: 'two L-corners to resize' },
+  { gesture: 'point', hand: '☝', does: 'déplacer le curseur' },
+  { gesture: 'pinch', hand: '🤏', does: 'saisir une lame · la déplacer · appuyer' },
+  { gesture: 'open', hand: '🖐', does: 'relâcher' },
+  { gesture: 'peace', hand: '✌', does: 'deux doigts haut-bas pour défiler' },
+  { gesture: 'frame', hand: '📐', does: 'deux coins en L pour redimensionner' },
 ]
 
 /** How long the legend stays after the first successful press. */

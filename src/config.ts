@@ -128,6 +128,41 @@ export const KOKORO_VOICE = choice(
   'bm_george',
 )
 
+/**
+ * Push-to-talk. ON by default: the microphone is closed unless the MICRO button
+ * (or Space) is held. Letting go closes it again, so nothing in the room is
+ * ever transcribed in between. The price is the wake word: with the mic shut
+ * there is nothing listening for "Hey Jarvis". Set VITE_PUSH_TO_TALK=false in
+ * .env.local to get the old always-listening behaviour back.
+ */
+export const PUSH_TO_TALK = (str(import.meta.env.VITE_PUSH_TO_TALK) ?? 'true').toLowerCase() !== 'false'
+
+/** Who the start-up screen greets, and the business the dashboard tracks. */
+export const OWNER_NAME = str(import.meta.env.VITE_OWNER_NAME) ?? 'Anthony'
+export const COMPANY_NAME = str(import.meta.env.VITE_COMPANY_NAME) ?? 'La vie en bois'
+
+/**
+ * Only web links (or localhost) become a link on the page: a mistyped or hostile
+ * value such as `javascript:` in .env.local falls back to the default.
+ */
+function safeUrl(raw: unknown, fallback: string): string {
+  const v = str(raw)
+  if (!v) return fallback
+  try {
+    const u = new URL(v)
+    const local = u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
+    return u.protocol === 'https:' || local ? u.href : fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** Where the "boîte à idées" button goes (opens in a new tab). */
+export const IDEA_BOX_URL = safeUrl(import.meta.env.VITE_IDEA_BOX_URL, 'https://famous-pothos-997354.netlify.app')
+
+/** The animated start-up screen shown after power-up. VITE_ACCUEIL=false turns it off. */
+export const ACCUEIL = (str(import.meta.env.VITE_ACCUEIL) ?? 'true').toLowerCase() !== 'false'
+
 export const env = {
   anthropicKey: str(import.meta.env.VITE_ANTHROPIC_API_KEY) ?? '',
   elevenKey: str(import.meta.env.VITE_ELEVENLABS_API_KEY) ?? '',

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Scene } from './scene/Scene'
 import { Hud } from './ui/Hud'
 import { Boot } from './ui/Boot'
+import { Accueil } from './ui/Accueil'
 import { Ignition } from './ui/Ignition'
 import { Diagnostics } from './ui/Diagnostics'
 import { useStore } from './store'
@@ -23,6 +24,7 @@ import {
   watchPanels,
   watchBlades,
   watchCapture,
+  watchConfirm,
   watchUi,
   watchConnection,
   connectedLabels,
@@ -30,8 +32,14 @@ import {
   type Msg,
 } from './lib/brain'
 import { startAnalyser, micLevel } from './lib/audio'
+import { parseAnswer } from './lib/confirm'
 import { probeCapabilities } from './lib/capabilities'
-import { env } from './config'
+import { env, PUSH_TO_TALK } from './config'
+import { startRecording } from './lib/historique'
+import { startJobs } from './lib/jobs'
+import { startLampe } from './lib/lampe'
+import { registerActions } from './lib/actions'
+import { waitBoot } from './lib/boot-skip'
 
 /**
  * The conversation.
@@ -54,6 +62,8 @@ const AWAIT_SPEECH_MS = 14000
  *  drops back to standby. Long enough that you don't have to say the name
  *  again to continue a thought. */
 const FOLLOW_UP_MS = 11000
+/** ⌘ must stay down alone this long before it opens the microphone: shorter is a shortcut (⌘R, ⌘C…). */
+const CMD_HOLD_MS = 220
 
 /** crypto.randomUUID needs a secure context, which a LAN address over plain
  *  http is not. Not worth failing a whole turn over an id. */
@@ -123,6 +133,9 @@ export default function App() {
   const history = useRef<Msg[]>([])
   const speaker = useRef<ReturnType<typeof createSpeaker> | null>(null)
   const voice = useRef<Voice | null>(null)
+  /** Set while the bridge waits for a spoken yes/no. The next utterance is the
+   *  answer; it must not become a new turn or interrupt the one in flight. */
+  const confirmWait = useRef<((r: { ok: boolean; always: boolean }) => void) | null>(null)
 
   /**
    * Monotonic turn counter. Every await in a turn checks it on the way out:
@@ -133,6 +146,16 @@ export default function App() {
   const booting = useRef(false)
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const voicePoll = useRef<ReturnType<typeof setInterval> | null>(null)
+  /** Push-to-talk: the MICRO button or Space is physically down. */
+  const pttHeld = useRef(false)
+  /** Held, or released but the last words are still being transcribed. The
+   *  voice loop only listens while this is true. */
+  const pttActive = useRef(false)
+  const pttGuard = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Left ⌘ is down and waiting out CMD_HOLD_MS. */
+  const cmdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** The current hold was started by ⌘ (so ⌘ coming up ends it). */
+  const cmdHeld = useRef(false)
 
   // -- helpers --------------------------------------------------------------
 
@@ -194,6 +217,12 @@ export default function App() {
   /** Open the mic and wait. `window` is how long before he gives up. */
   const listen = (window: number) => {
     clearIdle()
+    // Push-to-talk: the microphone is closed between presses, so there is no
+    // follow-up window to keep open. The next turn starts with the next press.
+    if (PUSH_TO_TALK) {
+      goDormant()
+      return
+    }
     const s = store.getState()
     s.setCaption('')
     s.setPhase('listening')
@@ -283,7 +312,7 @@ export default function App() {
       sfx.play('error')
       store
         .getState()
-        .setError(err instanceof Error ? err.message : 'Something went wrong.')
+        .setError(err instanceof Error ? err.message : 'Une erreur est survenue.')
     } finally {
       if (!stale()) {
         speaker.current = null
@@ -302,6 +331,8 @@ export default function App() {
 
   /** What the voice loop should do with what it hears, derived from phase. */
   const mode = (): VoiceMode => {
+    // Push-to-talk: deaf to everything unless the button is held.
+    if (PUSH_TO_TALK && !pttActive.current) return 'deaf'
     switch (store.getState().phase) {
       case 'offline':
       case 'boot':
@@ -360,6 +391,11 @@ export default function App() {
     listen(AWAIT_SPEECH_MS)
   }
 
+  // Refreshed on every render so the listener added once at mount never calls
+  // a stale `respond`.
+  const demandeRef = useRef<(said: string) => void>(() => {})
+  demandeRef.current = (said) => void respond(said)
+
   /** Enter in the text bar: run the typed line exactly like a spoken one,
    *  then close it. Empty text just closes the bar — an accidental Enter
    *  shouldn't wake a request out of nothing. */
@@ -386,6 +422,13 @@ export default function App() {
     const phase = store.getState().phase
     if (phase === 'offline' || phase === 'boot' || phase === 'dormant') return
 
+    // Someone answering a confirmation is not interrupting the turn. Stop the
+    // question being read out, and leave the turn alone.
+    if (confirmWait.current) {
+      silence()
+      return
+    }
+
     const wasBusy =
       phase === 'thinking' || phase === 'tooling' || phase === 'speaking'
 
@@ -406,6 +449,16 @@ export default function App() {
   const onUtterance = (text: string) => {
     const phase = store.getState().phase
     if (phase === 'offline' || phase === 'boot' || phase === 'dormant') return
+
+    // A confirmation is pending: this utterance is the answer, nothing else.
+    // Unclear speech is a refusal, never a yes.
+    if (confirmWait.current) {
+      const answer = parseAnswer(text)
+      const settle = confirmWait.current
+      confirmWait.current = null
+      settle({ ok: answer.ok, always: answer.always })
+      return
+    }
 
     // Dismissed mid-conversation. Checked before the vocative strip, so
     // "Jarvis, logout" is read as an instruction to him rather than as a
@@ -438,6 +491,71 @@ export default function App() {
     store.getState().setError(message)
   }
 
+  // -- push-to-talk ---------------------------------------------------------
+
+  /** A held button that never reports being released must not leave the
+   *  microphone open for ever. */
+  const PTT_MAX_MS = 60_000
+
+  /** MICRO or Space goes down: open the microphone and start a turn. */
+  const pttPress = async () => {
+    if (!PUSH_TO_TALK || pttHeld.current) return
+    const phase = store.getState().phase
+    if (phase === 'offline') {
+      void powerOn() // the first press is also the click the browser needs
+      return
+    }
+    if (phase === 'boot') return
+
+    pttHeld.current = true
+    pttActive.current = true
+    clearIdle()
+    const s = store.getState()
+    s.setError(null)
+    // Pressing while he talks is speaking over him: he stops, as before.
+    onSpeechStart()
+    if (!confirmWait.current) s.setCaption('')
+    s.setPhase('listening')
+    sfx.play('listen')
+
+    if (pttGuard.current) clearTimeout(pttGuard.current)
+    pttGuard.current = setTimeout(() => void pttRelease(), PTT_MAX_MS)
+
+    await voice.current?.open()
+  }
+
+  /** MICRO or Space comes up: close the microphone and send what was said. */
+  const pttRelease = async () => {
+    if (!pttHeld.current) return
+    pttHeld.current = false
+    if (pttGuard.current) clearTimeout(pttGuard.current)
+    pttGuard.current = null
+    try {
+      // Resolves after the last words have been transcribed and handed to
+      // onUtterance, which starts the turn (phase -> thinking) synchronously.
+      await voice.current?.close()
+    } finally {
+      pttActive.current = false
+    }
+    // Nothing was said: back to rest with the microphone closed.
+    if (store.getState().phase === 'listening' && !confirmWait.current) goDormant()
+  }
+
+  /** Space in always-listening mode: power on, interrupt, or start a turn. */
+  const startTurnFromKey = () => {
+    const phase = store.getState().phase
+    if (phase === 'offline') {
+      void powerOn()
+    } else if (phase === 'boot') {
+      /* ignore — the boot sequence owns the phase until it finishes */
+    } else if (phase === 'thinking' || phase === 'tooling' || phase === 'speaking') {
+      onSpeechStart()
+      listen(AWAIT_SPEECH_MS)
+    } else {
+      onWake('')
+    }
+  }
+
   // -- power on -------------------------------------------------------------
 
   const powerOn = async () => {
@@ -446,6 +564,10 @@ export default function App() {
     // twice, arming two voice loops and two download polls.
     if (booting.current) return
     booting.current = true
+    // The dashboard's data (agenda, mail, Google, site) loads while the screen boots.
+    // Not at page load: opening the page must not ask Claude anything by itself.
+    startJobs()
+    startLampe()
 
     try {
       await ignite()
@@ -462,8 +584,8 @@ export default function App() {
         .getState()
         .setError(
           err instanceof Error
-            ? `Power-up failed: ${err.message}`
-            : 'Power-up failed. Click to try again.',
+            ? `Le démarrage a échoué : ${err.message}`
+            : 'Le démarrage a échoué. Cliquez pour réessayer.',
         )
     }
   }
@@ -495,6 +617,39 @@ export default function App() {
      * appears with no explanation is exactly the thing that makes people
      * distrust an assistant — so the interface says it before they have to ask.
      */
+    /**
+     * The bridge asking for a spoken yes before it runs a sensitive tool.
+     * The question is read out, the next utterance is parsed as the answer,
+     * and silence for 20 seconds is a refusal.
+     */
+    watchConfirm(
+      (req) =>
+        new Promise((resolve) => {
+          const done = (r: { ok: boolean; always: boolean }) => {
+            clearTimeout(timer)
+            confirmWait.current = null
+            // Back to the busy phase so the voice loop returns to guard mode.
+            store.getState().setPhase('tooling')
+            resolve(r)
+          }
+          const timer = setTimeout(() => done({ ok: false, always: false }), 20_000)
+          confirmWait.current = done
+
+          const question =
+            req.level === 'N3'
+              ? `Action critique : ${req.action}. Tu confirmes ?`
+              : `${req.action}. Je peux ? Dis oui, non, ou toujours.`
+          store.getState().setCaption(
+            PUSH_TO_TALK ? `${question} (maintenez MICRO pour répondre)` : question,
+          )
+          const spk = speaker.current ?? createSpeaker()
+          speaker.current = spk
+          spk.say(question)
+          // Mic open for the answer, without cancelling the turn.
+          store.getState().setPhase('listening')
+        }),
+    )
+
     watchCapture(async (req) => {
       const note =
         req.mode === 'watch'
@@ -576,18 +731,18 @@ export default function App() {
     // on screen still shows it. Better to say so than to let him quietly forget.
     watchConnection((state) => {
       if (state === 'lost') {
-        store.getState().setError('Bridge connection lost — reconnecting.')
+        store.getState().setError('Connexion au pont perdue — reconnexion en cours.')
       } else if (state === 'reconnected') {
         store
           .getState()
-          .setError('Bridge reconnected. The previous conversation was not kept.')
+          .setError('Pont reconnecté. La conversation précédente n’a pas été conservée.')
       }
     })
     const warming = warm().catch((err: Error) => s.setError(err.message))
 
     if (!usingBridge && !env.anthropicKey) {
       s.setError(
-        'No Anthropic API key — copy .env.example to .env.local and set VITE_ANTHROPIC_API_KEY.',
+        'Aucune clé API Anthropic — copiez .env.example vers .env.local et renseignez VITE_ANTHROPIC_API_KEY.',
       )
     }
 
@@ -609,12 +764,27 @@ export default function App() {
       }, 200)
     }
 
-    // Long enough for the four-beat start-up sequence in Boot.tsx to play —
-    // status bar, rings, suit schematic, reactor power-up — before the live
-    // interface takes over. Kept a touch under the boot cue so the music is
-    // still rising as the reactor lands.
-    await new Promise((r) => setTimeout(r, 9200)) // boot sequence
-    await warming
+    // The start-up screen in Boot.tsx plays for this long before the live interface takes over.
+    // Kept a touch under the boot cue so the music is still rising as the reactor lands.
+    //
+    // The microphone is NOT asked for before this wait. It was tried (to hide the permission prompt
+    // and a slow device behind the animation), and on the owner's machine the page then did not
+    // draw at all until the microphone answered: the progress bar sat at 0 and jumped to 97 %.
+    await waitBoot(9200) // boot sequence; a click or a key (Boot.tsx) cuts it short
+    // Each step that can take a while says what it is, on the boot screen and in the console:
+    // a percentage stuck near the end must never be a mystery.
+    const etape = async <T,>(libelle: string, travail: () => Promise<T>): Promise<T> => {
+      store.getState().setBootStep(libelle)
+      const t0 = Date.now()
+      try {
+        return await travail()
+      } finally {
+        // A slow step is logged as a warning: the dev server forwards those to its own terminal.
+        const ms = Date.now() - t0
+        ;(ms > 1500 ? console.warn : console.info)(`[jarvis] démarrage : ${libelle} — ${ms} ms`)
+      }
+    }
+    await etape('liaison avec le pont', () => warming)
     store.getState().setConnected(connectedLabels())
     store.getState().setVoice(currentVoiceName())
 
@@ -623,7 +793,7 @@ export default function App() {
     // failure here costs the animation and nothing else — saying "voice input
     // is unavailable" was both alarming and untrue.
     try {
-      await startAnalyser()
+      await etape('autorisation du micro', () => startAnalyser())
     } catch {
       console.warn(
         '[jarvis] no microphone stream — the reactor will not pulse with your ' +
@@ -634,18 +804,21 @@ export default function App() {
     // Ask the bridge which speech engines exist before the loop starts, so the
     // first turn already uses ElevenLabs when a key is present and the browser
     // fallback when it is not — no flag, no reload.
-    await probeCapabilities()
+    await etape('moteurs vocaux', () => probeCapabilities())
 
     // One voice loop, started once, running until the page closes.
-    voice.current = await startVoice({
-      mode,
-      onWake,
-      onSpeechStart,
-      onPartial,
-      onUtterance,
-      onError: onVoiceError,
-    })
+    voice.current = await etape('démarrage de la voix', () =>
+      startVoice({
+        mode,
+        onWake,
+        onSpeechStart,
+        onPartial,
+        onUtterance,
+        onError: onVoiceError,
+      }, { pushToTalk: PUSH_TO_TALK }),
+    )
 
+    store.getState().setBootStep(null)
     store.getState().setPhase('dormant')
   }
 
@@ -676,7 +849,8 @@ export default function App() {
     // In unattended mode the microphone belongs to the voice loop from the
     // first second; a clap detector fighting it for the stream is how you get
     // an assistant that hears half of what you say.
-    if (AUTO || phase !== 'offline') return
+    // Push-to-talk means the microphone stays shut until a press: no clap listener.
+    if (AUTO || phase !== 'offline' || PUSH_TO_TALK) return
     let live: { stop: () => void } | null = null
     let gone = false
     void listenForClap(() => {
@@ -712,7 +886,44 @@ export default function App() {
 
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      // Any other key while ⌘ is waiting means a shortcut (⌘C…), wherever the focus is.
+      if (e.code !== 'MetaLeft' && cmdTimer.current) {
+        clearTimeout(cmdTimer.current)
+        cmdTimer.current = null
+      }
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        // Only fields you type in swallow ⌘. A checkbox or a drop-down keeps the focus
+        // after a click, and ⌘ must still talk then (it types nothing there).
+        const el = e.target as HTMLInputElement
+        const saisie =
+          tag === 'TEXTAREA' ||
+          el.isContentEditable ||
+          (tag === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|file|color|image)$/.test(el.type))
+        if (!(PUSH_TO_TALK && e.code === 'MetaLeft' && !saisie)) return
+      }
+
+      // Left ⌘ (the key left of the space bar) talks too: hold it, let go to
+      // cut. ⌘ is mostly a shortcut modifier, so the microphone only opens if it
+      // stays down on its own for CMD_HOLD_MS; any other key in that window
+      // means a shortcut and cancels. Not at the start screen or during boot.
+      if (PUSH_TO_TALK) {
+        if (e.code === 'MetaLeft') {
+          if (!e.repeat && !cmdTimer.current && !pttHeld.current) {
+            cmdTimer.current = setTimeout(() => {
+              cmdTimer.current = null
+              const ph = store.getState().phase
+              if (ph === 'offline' || ph === 'boot') return
+              cmdHeld.current = true
+              void pttPress()
+            }, CMD_HOLD_MS)
+          }
+          return
+        }
+        if (cmdTimer.current) {
+          clearTimeout(cmdTimer.current)
+          cmdTimer.current = null
+        }
+      }
 
       // V auditions the next British voice installed on this machine. Which
       // ones exist varies per Mac, so hearing them beats trusting a ranking.
@@ -755,11 +966,18 @@ export default function App() {
                 .getState()
                 .setError(
                   err?.name === 'NotAllowedError'
-                    ? 'Camera access denied — gesture control is unavailable.'
-                    : `Gesture control failed to start: ${err?.message ?? err}`,
+                    ? 'Accès à la caméra refusé — le contrôle par gestes est indisponible.'
+                    : `Le contrôle par gestes n’a pas démarré : ${err?.message ?? err}`,
                 )
             })
         }
+        return
+      }
+
+      // F hides the permanent panels (FOCUS). Bare key only, like G and V.
+      if (e.key === 'f' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        store.getState().toggleFocus()
         return
       }
 
@@ -789,36 +1007,93 @@ export default function App() {
       // no key for at all.
       if (e.key === 'Escape') {
         e.preventDefault()
-        if (store.getState().phase !== 'offline') goDormant()
+        if (store.getState().phase !== 'offline') {
+          goDormant()
+          void pttRelease()
+        }
         return
       }
 
       // Space starts a turn without the wake word. Worth using while filming so
       // a missed wake word doesn't cost a take.
-      if (e.code !== 'Space' || e.repeat) return
+      // A chord (⌘Space opens Spotlight, ⌃Space switches input source) is not a
+      // request to talk, and its default action is left alone.
+      if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
       e.preventDefault()
 
-      const phase = store.getState().phase
-      if (phase === 'offline') {
-        void powerOn()
-      } else if (phase === 'boot') {
-        /* ignore — the boot sequence owns the phase until it finishes */
-      } else if (
-        phase === 'thinking' ||
-        phase === 'tooling' ||
-        phase === 'speaking'
-      ) {
-        onSpeechStart()
-        listen(AWAIT_SPEECH_MS)
-      } else {
-        onWake('')
+      if (PUSH_TO_TALK) {
+        void pttPress()
+        return
       }
+
+      startTurnFromKey()
     }
     window.addEventListener('keydown', onKey)
+
+    // Push-to-talk release paths. Every way the button can stop being held must
+    // close the microphone: key up, window blur, tab hidden, and the MICRO
+    // button's own events (sent by the Dock).
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!PUSH_TO_TALK) return
+      if (e.code === 'MetaLeft') {
+        if (cmdTimer.current) {
+          clearTimeout(cmdTimer.current)
+          cmdTimer.current = null
+        }
+        if (cmdHeld.current) {
+          cmdHeld.current = false
+          void pttRelease()
+        }
+        return
+      }
+      if (e.code !== 'Space') return
+      // Closing the microphone must never depend on where the key came up: if
+      // focus moved into a field while Space was down, the release still counts.
+      // Only the preventDefault is skipped for form fields, so typing is untouched.
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') e.preventDefault()
+      void pttRelease()
+    }
+    const onAway = () => {
+      // ⌘Tab and friends take the window away before ⌘ comes up.
+      if (cmdTimer.current) {
+        clearTimeout(cmdTimer.current)
+        cmdTimer.current = null
+      }
+      cmdHeld.current = false
+      void pttRelease()
+    }
+    const onVisibility = () => {
+      if (document.hidden) void pttRelease()
+    }
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onAway)
+    document.addEventListener('visibilitychange', onVisibility)
+
+    // The dashboard asks JARVIS something through this event instead of
+    // reaching into App: same path as a line typed in the text bar.
+    // The buttons reach App through registered callbacks rather than DOM events,
+    // so nothing else running in the page can open the microphone or send a
+    // request to the agent by dispatching an event on `window`.
+    registerActions({
+      ptt: (down) => void (down ? pttPress() : pttRelease()),
+      demander: (text) => {
+        const said = text.trim()
+        const phase = store.getState().phase
+        if (!said || phase === 'offline' || phase === 'boot') return
+        demandeRef.current(said)
+      },
+      space: () => startTurnFromKey(),
+    })
+    startRecording()
 
     return () => {
       cancelAnimationFrame(raf)
       window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onAway)
+      document.removeEventListener('visibilitychange', onVisibility)
+      registerActions(null)
       clearIdle()
       if (voicePoll.current) clearInterval(voicePoll.current)
       voice.current?.stop()
@@ -834,6 +1109,7 @@ export default function App() {
       <Scene />
       <Hud />
       <Boot />
+      <Accueil />
       <Diagnostics />
       <Ignition onStart={() => void powerOn()} />
       {textBarOpen && (
@@ -842,7 +1118,7 @@ export default function App() {
             autoFocus
             type="text"
             value={textValue}
-            placeholder="Type your request, sir…"
+            placeholder="Tapez votre demande…"
             onChange={(e) => setTextValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {

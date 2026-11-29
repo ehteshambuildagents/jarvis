@@ -1,3 +1,4 @@
+import { PUSH_TO_TALK } from '../config'
 import { useStore } from '../store'
 
 /**
@@ -47,8 +48,8 @@ export function Ignition({ onStart }: { onStart: () => void }) {
       */}
       <span className="ignition-ring" />
       <span className="ignition-label">
-        <span className="ignition-word">INITIALISE</span>
-        <span className="ignition-sub">click, or clap, to power up</span>
+        <span className="ignition-word">INITIALISER</span>
+        <span className="ignition-sub">{PUSH_TO_TALK ? 'cliquez pour démarrer' : 'cliquez, ou tapez dans les mains, pour démarrer'}</span>
       </span>
     </button>
   )
